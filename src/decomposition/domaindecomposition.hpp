@@ -50,12 +50,17 @@
 #include <variant>
 #include <vector>
 
+#ifdef SCHNEK_HAVE_MPI
+#include <mpi.h>
+#endif
+
 #include "../generic/function_traits.hpp"
 #include "../grid/array.hpp"
 #include "../grid/arraycheck.hpp"
 #include "../grid/boundary.hpp"
 #include "../grid/range.hpp"
 #include "../util/exceptions.hpp"
+#include "config.hpp"
 #include "detail/cell_iteration.hpp"
 #include "detail/grid_factory.hpp"
 #include "detail/particle_factory.hpp"
@@ -431,6 +436,27 @@ namespace schnek {
        * Calling this before calling `setGlobalRange()` results in undefined behaviour.
        */
       const RangeType &getGlobalRange() { return globalRange; }
+
+      /**
+       * Get the global extent of a grid registration
+       *
+       * This is the global range for full registrations and the registered
+       * sub-range for registrations that were created with a sub-range.
+       */
+      RangeType getRegistrationGlobalRange(GridRegistration registration) const {
+        std::optional<RangeType> subRange = getRegisteredFieldSubRange(registration.id);
+        return subRange ? *subRange : globalRange;
+      }
+
+#ifdef SCHNEK_HAVE_MPI
+      /**
+       * Get the MPI communicator spanning all processes of this decomposition
+       *
+       * The default is `MPI_COMM_WORLD`. Decompositions that use a dedicated
+       * communicator override this.
+       */
+      virtual MPI_Comm getCommunicator() const { return MPI_COMM_WORLD; }
+#endif
 
       /**
        * Set the global physical size of the simulation domain

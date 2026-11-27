@@ -130,6 +130,11 @@ namespace schnek {
       void init() override;
 
       /**
+       * Get the Cartesian communicator. Returns `MPI_COMM_NULL` before `init()`.
+       */
+      MPI_Comm getCommunicator() const override { return comm; }
+
+      /**
        * Perform load balancing based on local weights if present, otherwise based
        * on global weights.
        *

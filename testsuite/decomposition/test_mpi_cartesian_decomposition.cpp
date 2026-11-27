@@ -664,6 +664,23 @@ BOOST_FIXTURE_TEST_CASE(uninitialised_decomposition_does_not_call_mpi, MpiCartes
   BOOST_CHECK(context.args_MPI_Cart_create.empty());
 }
 
+BOOST_FIXTURE_TEST_CASE(communicator_is_null_before_and_cartesian_after_init, MpiCartesianDomainDecompositionTestFixture) {
+  const MPI_Comm testComm = (MPI_Comm)(void *)123;
+  context.commWorld = (MPI_Comm)(void *)574;
+  context.ret_MPI_Comm_size.push_back(boost::tuple<int, int>(MPI_SUCCESS, 1));
+  context.ret_MPI_Comm_rank.push_back(boost::tuple<int, int>(MPI_SUCCESS, 0));
+  context.ret_MPI_Cart_create.push_back(boost::tuple<int, MPI_Comm>(MPI_SUCCESS, testComm));
+  context.ret_MPI_Cart_coords.push_back(boost::tuple<int, std::vector<int>>(MPI_SUCCESS, std::vector<int>{0}));
+
+  schnek::MpiCartesianDomainDecomposition<1> decomposition(context);
+  BOOST_CHECK(decomposition.getCommunicator() == MPI_COMM_NULL);
+
+  decomposition.setGlobalRange(schnek::Range<ptrdiff_t, 1>(schnek::Array<ptrdiff_t, 1>(0), schnek::Array<ptrdiff_t, 1>(7)));
+  decomposition.setGlobalDomain(schnek::Range<double, 1>(schnek::Array<double, 1>(0.0), schnek::Array<double, 1>(1.0)));
+  decomposition.init();
+  BOOST_CHECK(decomposition.getCommunicator() == testComm);
+}
+
 BOOST_FIXTURE_TEST_CASE(master_before_init_throws, MpiCartesianDomainDecompositionTestFixture) {
   schnek::MpiCartesianDomainDecomposition<1> decomposition(context);
   BOOST_CHECK_THROW(decomposition.master(), schnek::ScheckException);
