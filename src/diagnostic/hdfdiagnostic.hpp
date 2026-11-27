@@ -42,7 +42,17 @@
 #endif
 
 #include <map>
+#include <string>
 #include <vector>
+
+#include "../util/exceptions.hpp"
+
+/// Throw a schnek exception if an HDF5 call returns a negative value
+#define SCHNEK_H5CHECK(expr)                                           \
+  {                                                                    \
+    const auto _schnek_h5_ret = (expr);                                \
+    SCHNEK_ASSERT(_schnek_h5_ret >= 0, "HDF5 call failed: " << #expr); \
+  }
 
 namespace schnek {
 
@@ -106,7 +116,8 @@ namespace schnek {
       struct Info {
           hid_t type;
           hsize_t dims;
-          const void *buffer;
+          /// copy of the attribute values
+          std::vector<char> buffer;
       };
       typedef std::shared_ptr<Info> pInfo;
 
@@ -191,14 +202,35 @@ namespace schnek {
         activeModified = true;
       }
 
+#if defined(H5_HAVE_PARALLEL) && defined(SCHNEK_USE_HDF_PARALLEL)
+      /**
+       * Set the communicator spanning all processes taking part in the file access.
+       * The default is `MPI_COMM_WORLD`. Must be called before the file is opened.
+       */
+      void setCommunicator(MPI_Comm comm) {
+        freeActiveComm();
+        baseComm = comm;
+        baseCommSet = true;
+        commSet = false;
+        activeModified = true;
+      }
+#endif
+
     protected:
       std::string getNextBlockName();
 
 #if defined(H5_HAVE_PARALLEL) && defined(SCHNEK_USE_HDF_PARALLEL)
       void makeMPIGroup();
+      void freeActiveComm();
 
+      /// communicator used for the file access (the active subset of baseComm)
       MPI_Comm mpiComm;
       bool commSet;
+      /// communicator of all participating processes
+      MPI_Comm baseComm;
+      bool baseCommSet;
+      /// true if mpiComm was created by this stream and must be freed
+      bool ownsComm;
 #endif
   };
 
@@ -263,66 +295,38 @@ namespace schnek {
       void writeGrid(GridContainer<FieldType> &g);
   };
   /**
-   * Abstract diagnostic class for writing Grids into HDF5 data files
-   */
-  template<typename Type, class DiagnosticType = IntervalDiagnostic>
-  class HDFGridDiagnostic : public SimpleDiagnostic<Type, Type, DiagnosticType> {
-    public:
-      typedef typename Type::IndexType IndexType;
-
-    protected:
-      HdfOStream output;
-      GridContainer<Type> container;
-
-    protected:
-      /// Open the output file
-      void open(const std::string &);
-      /// Write into the touput file
-      void write();
-      /// Close the output file
-      void close();
-
-      /// Block inititialisation
-      void init();
-      /// Get the global minimum of the simulation bounds
-      virtual IndexType getGlobalMin() = 0;
-      /// Get the global maximum of the simulation bounds
-      virtual IndexType getGlobalMax() = 0;
-
-      /**
-       * Get the name of the data set in the HDF file
-       *
-       * @return  the field name `data`
-       */
-      virtual std::string getDatasetName();
-
-      /**
-       * Get the attributes to be stored with the dataset.
-       *
-       * Override this to store additional attributes with the dataset
-       *
-       * @return  an empty attributes set
-       */
-      virtual pHdfAttributes getAttributes() { return std::make_shared<HdfAttributes>(); };
-
-    public:
-      virtual ~HDFGridDiagnostic() {}
-  };
-
-  /**
-   * Abstract diagnostic class for writing grids registered with a domain decomposition
-   * into HDF5 data files.
+   * Abstract diagnostic class for writing a grid registered with a domain decomposition
+   * into an HDF5 data file.
+   *
+   * All local pieces of the registration are written into a single dataset per call to `write`.
+   * The global extent is taken from the decomposition. Only the registration id is stored, so
+   * the diagnostic stays valid after the decomposition has rebalanced its load.
+   *
+   * @tparam Type               the grid type of the registration
+   * @tparam DecompositionType  the domain decomposition type
+   * @tparam DiagnosticType     the diagnostic base class
    */
   template<typename Type, class DecompositionType, class DiagnosticType = IntervalDiagnostic>
-  class HDFGridRegistrationDiagnostic : public SimpleDiagnostic<GridRegistration, GridRegistration, DiagnosticType> {
+  class HDFGridDiagnostic : public DiagnosticType {
     public:
       typedef typename Type::IndexType IndexType;
+      typedef typename Type::value_type value_type;
+      typedef typename DecompositionType::RangeType RangeType;
+      static constexpr size_t rank = Type::Rank;
 
     protected:
       HdfOStream output;
-      GridContainer<Type> container;
+      /// The name of the registered grid, used to look up the registration
+      std::string fieldName;
+      GridRegistration registration;
 
     protected:
+      /// Block parameter initialisation
+      void initParameters(BlockParameters &);
+
+      /// Block initialisation
+      void init();
+
       /// Open the output file
       void open(const std::string &);
       /// Write into the output file
@@ -330,16 +334,16 @@ namespace schnek {
       /// Close the output file
       void close();
 
-      /// Block initialisation
-      void init();
-
-      /// Get the global minimum of the simulation bounds
-      virtual IndexType getGlobalMin() = 0;
-      /// Get the global maximum of the simulation bounds
-      virtual IndexType getGlobalMax() = 0;
-
       /// Get the domain decomposition
       virtual DecompositionType &getDecomposition() = 0;
+
+      /**
+       * Get the registration to write.
+       *
+       * The default returns the registration retrieved from the block variables under the
+       * name given by the `field` parameter. Override this to supply the registration directly.
+       */
+      virtual GridRegistration getRegistration() { return registration; }
 
       /**
        * Get the name of the data set in the HDF file
@@ -358,8 +362,8 @@ namespace schnek {
       virtual pHdfAttributes getAttributes() { return std::make_shared<HdfAttributes>(); };
 
     public:
-      HDFGridRegistrationDiagnostic() = default;
-      virtual ~HDFGridRegistrationDiagnostic() {}
+      HDFGridDiagnostic() = default;
+      virtual ~HDFGridDiagnostic() { output.close(); }
   };
 
   /**

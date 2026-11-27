@@ -22,26 +22,19 @@
 namespace {
 
   using schnek::test::MockDomainDecomposition;
+  using GridType = schnek::Grid<double, 2>;
+  using Idx = GridType::IndexType;
+  using RangeType = schnek::Range<ptrdiff_t, 2>;
+  using DomainType = schnek::Range<double, 2>;
 
-  class RegistrationDiagnosticTest : public schnek::HDFGridRegistrationDiagnostic<
-                                         schnek::Grid<double, 2>,
-                                         MockDomainDecomposition<2>,
-                                         schnek::IntervalDiagnostic> {
+  template<typename Type>
+  class DiagnosticTest
+      : public schnek::HDFGridDiagnostic<Type, MockDomainDecomposition<2>, schnek::IntervalDiagnostic> {
     public:
-      using Base = schnek::HDFGridRegistrationDiagnostic<
-          schnek::Grid<double, 2>,
-          MockDomainDecomposition<2>,
-          schnek::IntervalDiagnostic>;
-      using IndexType = typename schnek::Grid<double, 2>::IndexType;
+      using Base = schnek::HDFGridDiagnostic<Type, MockDomainDecomposition<2>, schnek::IntervalDiagnostic>;
 
-      RegistrationDiagnosticTest(MockDomainDecomposition<2> &decompositionIn)
-          : decomposition(&decompositionIn) {}
-
-      void setRegistrationName(const std::string &name) { this->fieldName = name; }
-      void setGlobalRange(const IndexType &lo, const IndexType &hi) {
-        globalMin = lo;
-        globalMax = hi;
-      }
+      DiagnosticTest(MockDomainDecomposition<2> &decompositionIn, schnek::GridRegistration registrationIn)
+          : decomposition(&decompositionIn), reg(registrationIn) {}
 
       using Base::close;
       using Base::init;
@@ -49,54 +42,52 @@ namespace {
       using Base::write;
 
     protected:
-      IndexType getGlobalMin() override { return globalMin; }
-      IndexType getGlobalMax() override { return globalMax; }
+      MockDomainDecomposition<2> &getDecomposition() override { return *decomposition; }
+      schnek::GridRegistration getRegistration() override { return reg; }
 
-      MockDomainDecomposition<2> &getDecomposition() override {
-        return *decomposition;
+      schnek::pHdfAttributes getAttributes() override {
+        auto attributes = std::make_shared<schnek::HdfAttributes>();
+        attributes->set("answer", answer);
+        return attributes;
       }
 
     private:
       MockDomainDecomposition<2> *decomposition;
-      IndexType globalMin;
-      IndexType globalMax;
+      schnek::GridRegistration reg;
+      int answer = 42;
   };
 
-  class GridDiagnosticTest : public schnek::HDFGridDiagnostic<schnek::Grid<double, 2>, schnek::IntervalDiagnostic> {
-    public:
-      using Base = schnek::HDFGridDiagnostic<schnek::Grid<double, 2>, schnek::IntervalDiagnostic>;
-      using IndexType = typename schnek::Grid<double, 2>::IndexType;
+  double expected(ptrdiff_t i, ptrdiff_t j) { return static_cast<double>(i * 10 + j); }
 
-      void setGrid(const schnek::Grid<double, 2> &gridIn) { grid = gridIn; }
-      void setGlobalRange(const IndexType &lo, const IndexType &hi) {
-        globalMin = lo;
-        globalMax = hi;
-      }
+  void setupDecomposition(MockDomainDecomposition<2> &decomposition, const RangeType &globalRange) {
+    DomainType domain(schnek::Array<double, 2>(0.0, 0.0), schnek::Array<double, 2>(1.0, 1.0));
+    decomposition.setGlobalRange(globalRange);
+    decomposition.setGlobalDomain(domain);
+  }
 
-      using Base::close;
-      using Base::open;
-      using Base::write;
+  /// Read the dataset `name` back into a grid covering [lo, hi]
+  GridType readBack(const std::string &filename, const std::string &name, const Idx &lo, const Idx &hi) {
+    GridType result(lo, hi);
+    schnek::GridContainer<GridType> container;
+    container.grid = result;
+    container.global_min = lo;
+    container.global_max = hi;
+    container.local_min = lo;
+    container.local_max = hi;
 
-      void runInit() { init(); }
+    schnek::HdfIStream input(filename.c_str());
+    input.setBlockName(name);
+    input.readGrid(container);
+    input.close();
+    return container.grid;
+  }
 
-    protected:
-      bool isDerived() override { return true; }
-
-      void init() override {
-        this->field = grid;
-        schnek::CopyToContainer<schnek::Grid<double, 2>>::copy(this->field, this->container);
-        this->container.global_min = getGlobalMin();
-        this->container.global_max = getGlobalMax();
-      }
-
-      IndexType getGlobalMin() override { return globalMin; }
-      IndexType getGlobalMax() override { return globalMax; }
-
-    private:
-      schnek::Grid<double, 2> grid;
-      IndexType globalMin;
-      IndexType globalMax;
-  };
+  bool hasDataset(const std::string &filename, const std::string &name) {
+    hid_t file = H5Fopen(filename.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
+    bool exists = H5Lexists(file, name.c_str(), H5P_DEFAULT) > 0;
+    H5Fclose(file);
+    return exists;
+  }
 
 }  // namespace
 
@@ -104,118 +95,163 @@ BOOST_AUTO_TEST_SUITE(diagnostic)
 
 BOOST_AUTO_TEST_SUITE(hdf)
 
-BOOST_AUTO_TEST_CASE(grid_registration_writes_and_reads)
+BOOST_AUTO_TEST_CASE(diagnostic_single_range)
 {
-  using GridType = schnek::Grid<double, 2>;
-  using RangeType = schnek::Range<ptrdiff_t, 2>;
-  using DomainType = schnek::Range<double, 2>;
-
-  GridType::IndexType lo(0, 0);
-  GridType::IndexType hi(2, 3);
+  Idx lo(0, 0);
+  Idx hi(2, 3);
   RangeType globalRange(lo, hi);
-  DomainType domain(schnek::Array<double, 2>(0.0, 0.0), schnek::Array<double, 2>(1.0, 1.0));
 
   MockDomainDecomposition<2> decomposition;
-  decomposition.setGlobalRange(globalRange);
-  decomposition.setGlobalDomain(domain);
-  decomposition.testAddLocalRange(globalRange, domain);
+  setupDecomposition(decomposition, globalRange);
+  decomposition.testAddLocalRange(globalRange, DomainType(schnek::Array<double, 2>(0.0, 0.0), schnek::Array<double, 2>(1.0, 1.0)));
 
   schnek::GridFactory<GridType> factory;
   schnek::GridRegistration registration = decomposition.registerField(factory);
 
-  auto context = decomposition.getGridContext({registration});
-  context.forEach([&](const RangeType &, GridType &grid) {
-    for (ptrdiff_t i = lo[0]; i <= hi[0]; ++i) {
-      for (ptrdiff_t j = lo[1]; j <= hi[1]; ++j) {
-        grid(i, j) = static_cast<double>(i * 10 + j);
-      }
-    }
+  decomposition.getGridContext({registration}).forEach([&](const RangeType &, GridType &grid) {
+    for (ptrdiff_t i = lo[0]; i <= hi[0]; ++i)
+      for (ptrdiff_t j = lo[1]; j <= hi[1]; ++j) grid(i, j) = expected(i, j);
   });
 
-  RegistrationDiagnosticTest diagnostic(decomposition);
-  diagnostic.setRegistrationName("grid");
-  diagnostic.setGlobalRange(lo, hi);
-  diagnostic.addData("grid", registration);
+  DiagnosticTest<GridType> diagnostic(decomposition, registration);
   diagnostic.init();
 
-  const std::string filename = "test_hdf_registration_diag.h5";
+  const std::string filename = "test_hdf_diag_single.h5";
   diagnostic.open(filename);
+  diagnostic.write();
   diagnostic.write();
   diagnostic.close();
 
-  GridType output(lo, hi);
-  schnek::GridContainer<GridType> container;
-  container.grid = output;
-  container.global_min = lo;
-  container.global_max = hi;
-  container.local_min = lo;
-  container.local_max = hi;
+  GridType result = readBack(filename, "data", lo, hi);
+  for (ptrdiff_t i = lo[0]; i <= hi[0]; ++i)
+    for (ptrdiff_t j = lo[1]; j <= hi[1]; ++j) BOOST_CHECK_EQUAL(result(i, j), expected(i, j));
 
-  schnek::HdfIStream input(filename.c_str());
-  input.setBlockName("data");
-  input.readGrid(container);
-  input.close();
+  BOOST_CHECK(hasDataset(filename, "data1"));
 
-  for (ptrdiff_t i = lo[0]; i <= hi[0]; ++i) {
-    for (ptrdiff_t j = lo[1]; j <= hi[1]; ++j) {
-      BOOST_CHECK_EQUAL(container.grid(i, j), static_cast<double>(i * 10 + j));
-    }
-  }
+  hid_t file = H5Fopen(filename.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
+  int answer = 0;
+  hid_t dataset = H5Dopen2(file, "data", H5P_DEFAULT);
+  hid_t attribute = H5Aopen(dataset, "answer", H5P_DEFAULT);
+  H5Aread(attribute, H5T_NATIVE_INT, &answer);
+  H5Aclose(attribute);
+  H5Dclose(dataset);
+  H5Fclose(file);
+  BOOST_CHECK_EQUAL(answer, 42);
 
   std::remove(filename.c_str());
 }
 
-BOOST_AUTO_TEST_CASE(grid_diagnostic_writes_and_reads)
+BOOST_AUTO_TEST_CASE(diagnostic_multiple_local_ranges_one_dataset)
 {
-  using GridType = schnek::Grid<double, 2>;
+  Idx lo(0, 0);
+  Idx hi(3, 2);
+  RangeType globalRange(lo, hi);
+  DomainType domain(schnek::Array<double, 2>(0.0, 0.0), schnek::Array<double, 2>(1.0, 1.0));
 
-  GridType::IndexType lo(0, 0);
-  GridType::IndexType hi(1, 2);
+  MockDomainDecomposition<2> decomposition;
+  setupDecomposition(decomposition, globalRange);
+  decomposition.testAddLocalRange(RangeType(Idx(0, 0), Idx(1, 2)), domain);
+  decomposition.testAddLocalRange(RangeType(Idx(2, 0), Idx(3, 2)), domain);
 
-  GridType grid(lo, hi);
-  for (ptrdiff_t i = lo[0]; i <= hi[0]; ++i) {
-    for (ptrdiff_t j = lo[1]; j <= hi[1]; ++j) {
-      grid(i, j) = static_cast<double>(i + j * 0.5);
-    }
-  }
+  schnek::GridFactory<GridType> factory;
+  schnek::GridRegistration registration = decomposition.registerField(factory);
 
-  GridDiagnosticTest diagnostic;
-  diagnostic.setGrid(grid);
-  diagnostic.setGlobalRange(lo, hi);
-  diagnostic.runInit();
+  decomposition.getGridContext({registration}).forEach([&](const RangeType &range, GridType &grid) {
+    for (ptrdiff_t i = range.getLo()[0]; i <= range.getHi()[0]; ++i)
+      for (ptrdiff_t j = range.getLo()[1]; j <= range.getHi()[1]; ++j) grid(i, j) = expected(i, j);
+  });
 
-  const std::string filename = "test_hdf_grid_diag.h5";
+  DiagnosticTest<GridType> diagnostic(decomposition, registration);
+  diagnostic.init();
+
+  const std::string filename = "test_hdf_diag_multi.h5";
   diagnostic.open(filename);
   diagnostic.write();
   diagnostic.close();
 
-  GridType output(lo, hi);
-  schnek::GridContainer<GridType> container;
-  container.grid = output;
-  container.global_min = lo;
-  container.global_max = hi;
-  container.local_min = lo;
-  container.local_max = hi;
+  GridType result = readBack(filename, "data", lo, hi);
+  for (ptrdiff_t i = lo[0]; i <= hi[0]; ++i)
+    for (ptrdiff_t j = lo[1]; j <= hi[1]; ++j) BOOST_CHECK_EQUAL(result(i, j), expected(i, j));
 
-  schnek::HdfIStream input(filename.c_str());
-  input.setBlockName("data");
-  input.readGrid(container);
-  input.close();
+  BOOST_CHECK(!hasDataset(filename, "data1"));
 
-  for (ptrdiff_t i = lo[0]; i <= hi[0]; ++i) {
-    for (ptrdiff_t j = lo[1]; j <= hi[1]; ++j) {
-      BOOST_CHECK_EQUAL(container.grid(i, j), static_cast<double>(i + j * 0.5));
-    }
-  }
+  std::remove(filename.c_str());
+}
+
+BOOST_AUTO_TEST_CASE(diagnostic_field_excludes_ghost_cells)
+{
+  using FieldType = schnek::Field<double, 2>;
+
+  Idx lo(0, 0);
+  Idx hi(3, 2);
+  RangeType globalRange(lo, hi);
+  DomainType domain(schnek::Array<double, 2>(0.0, 0.0), schnek::Array<double, 2>(1.0, 1.0));
+
+  MockDomainDecomposition<2> decomposition;
+  setupDecomposition(decomposition, globalRange);
+  decomposition.testAddLocalRange(globalRange, domain);
+
+  schnek::GridFactory<FieldType> factory(schnek::Array<bool, 2>(false, false), 1);
+  schnek::GridRegistration registration = decomposition.registerField(factory);
+
+  decomposition.getGridContext({registration}).forEach([&](const RangeType &, FieldType &field) {
+    field = -1.0;
+    for (ptrdiff_t i = lo[0]; i <= hi[0]; ++i)
+      for (ptrdiff_t j = lo[1]; j <= hi[1]; ++j) field(i, j) = expected(i, j);
+  });
+
+  DiagnosticTest<FieldType> diagnostic(decomposition, registration);
+  diagnostic.init();
+
+  const std::string filename = "test_hdf_diag_ghost.h5";
+  diagnostic.open(filename);
+  diagnostic.write();
+  diagnostic.close();
+
+  GridType result = readBack(filename, "data", lo, hi);
+  for (ptrdiff_t i = lo[0]; i <= hi[0]; ++i)
+    for (ptrdiff_t j = lo[1]; j <= hi[1]; ++j) BOOST_CHECK_EQUAL(result(i, j), expected(i, j));
+
+  std::remove(filename.c_str());
+}
+
+BOOST_AUTO_TEST_CASE(diagnostic_sub_range_extent)
+{
+  Idx lo(0, 0);
+  Idx hi(5, 5);
+  RangeType globalRange(lo, hi);
+  RangeType subRange(Idx(2, 1), Idx(4, 3));
+  DomainType domain(schnek::Array<double, 2>(0.0, 0.0), schnek::Array<double, 2>(1.0, 1.0));
+
+  MockDomainDecomposition<2> decomposition;
+  setupDecomposition(decomposition, globalRange);
+  decomposition.testAddLocalRange(globalRange, domain);
+
+  schnek::GridFactory<GridType> factory;
+  schnek::GridRegistration registration = decomposition.registerField(factory, subRange);
+
+  decomposition.getGridContext({registration}).forEach([&](const RangeType &range, GridType &grid) {
+    for (ptrdiff_t i = range.getLo()[0]; i <= range.getHi()[0]; ++i)
+      for (ptrdiff_t j = range.getLo()[1]; j <= range.getHi()[1]; ++j) grid(i, j) = expected(i, j);
+  });
+
+  DiagnosticTest<GridType> diagnostic(decomposition, registration);
+  diagnostic.init();
+
+  const std::string filename = "test_hdf_diag_sub.h5";
+  diagnostic.open(filename);
+  diagnostic.write();
+  diagnostic.close();
+
+  GridType result = readBack(filename, "data", subRange.getLo(), subRange.getHi());
+  for (ptrdiff_t i = 2; i <= 4; ++i)
+    for (ptrdiff_t j = 1; j <= 3; ++j) BOOST_CHECK_EQUAL(result(i, j), expected(i, j));
 
   std::remove(filename.c_str());
 }
 
 BOOST_AUTO_TEST_CASE(write_dataset_multiple_pieces_with_ghosts)
 {
-  using GridType = schnek::Grid<double, 2>;
-  using Idx = GridType::IndexType;
-
   // Two buffers with one ghost layer each, covering x in [0,1] and x in [2,3]
   GridType left(Idx(-1, -1), Idx(2, 3));
   GridType right(Idx(1, -1), Idx(4, 3));
