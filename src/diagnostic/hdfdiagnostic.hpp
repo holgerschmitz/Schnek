@@ -42,6 +42,7 @@
 #endif
 
 #include <map>
+#include <vector>
 
 namespace schnek {
 
@@ -69,6 +70,28 @@ namespace schnek {
 
       /// The local maximum coordinate
       typename FieldType::IndexType local_max;
+  };
+
+  /**
+   * Description of the global extent of a dataset (inclusive limits).
+   */
+  template<size_t rank>
+  struct HdfDatasetLayout {
+      Array<ptrdiff_t, rank> globalMin;
+      Array<ptrdiff_t, rank> globalMax;
+  };
+
+  /**
+   * One local contribution to a dataset (inclusive limits).
+   */
+  template<typename T, size_t rank>
+  struct HdfPiece {
+      /// host pointer to the first element of the buffer
+      const T *data;
+      /// allocated extent of the buffer
+      Array<ptrdiff_t, rank> memLo, memHi;
+      /// owned (non-ghost) region to be written
+      Array<ptrdiff_t, rank> localMin, localMax;
   };
 
   /**
@@ -225,7 +248,17 @@ namespace schnek {
       /// open file
       int open(const char *);
 
-      /// stream output operator for a matrix
+      /**
+       * Write one dataset made up of any number of local pieces.
+       *
+       * This must be called by all active processes. Processes with fewer
+       * pieces than others (or none) take part in the collective writes with
+       * empty selections.
+       */
+      template<typename T, size_t rank>
+      void writeDataset(const HdfDatasetLayout<rank> &layout, const std::vector<HdfPiece<T, rank> > &pieces);
+
+      /// Write a grid as a single piece (kept for the reader until it is migrated)
       template<typename FieldType>
       void writeGrid(GridContainer<FieldType> &g);
   };
