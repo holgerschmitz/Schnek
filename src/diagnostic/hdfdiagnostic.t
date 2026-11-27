@@ -26,7 +26,10 @@
 
 #include <mpi.h>
 
+#include <algorithm>
+
 #include "../grid/field.hpp"
+#include "../util/exceptions.hpp"
 #include "../util/logger.hpp"
 
 namespace schnek {
@@ -135,146 +138,154 @@ namespace schnek {
     assert(ret != -1);
   }
 
-  template<typename FieldType>
-  void HdfOStream::writeGrid(GridContainer<FieldType> &g) {
+  template<typename T, size_t rank>
+  void HdfOStream::writeDataset(const HdfDatasetLayout<rank> &layout, const std::vector<HdfPiece<T, rank> > &pieces) {
     if (!active) {
       return;
     }
 
     std::string dset_name = getNextBlockName();
 
-    typedef typename FieldType::IndexType IndexType;
-    typedef typename FieldType::SizeType SizeType;
-    typedef typename FieldType::value_type T;
+    hsize_t dims[rank];
+    for (size_t i = 0; i < rank; ++i) {
+      dims[i] = 1 + layout.globalMax[i] - layout.globalMin[i];
+    }
 
-    SizeType mdims = g.grid.getDims();
-    IndexType mlo = g.grid.getLo();
-    IndexType mhi = g.grid.getHi();
-
-    IndexType llo = g.local_min;
-    IndexType lhi = g.local_max;
-
-    hsize_t dims[FieldType::Rank];
-
-    hsize_t locdims[FieldType::Rank];
-    hsize_t memdims[FieldType::Rank];
-    hsize_t locstart[FieldType::Rank];
-    hsize_t memstart[FieldType::Rank];
-
-    for (size_t i = 0; i < FieldType::Rank; ++i) {
-      // maybe use [FieldType::Rank-1-i] as index on the LHS
-      ptrdiff_t gmin = g.global_min[i];
-      dims[i] = 1 + g.global_max[i] - gmin;
-      locdims[i] = lhi[i] - llo[i] + 1;
-      locstart[i] = llo[i] - gmin;
-      memdims[i] = mhi[i] - mlo[i] + 1;
-      memstart[i] = llo[i] - mlo[i];
-
-      SCHNEK_TRACE_LOG(
-          2, "HdfOStream::writeGrid(" << i << ") " << gmin << " " << g.global_max[i] << " " << llo[i] << " " << lhi[i]
-      )
-
-      // if (locdims[FieldType::Rank-1-i]<=0) empty = true;
-
-      if (dims[i] < (locstart[i] + locdims[i])) {
-        std::cerr << "FATAL ERROR!\n"
-                  << "  in HdfOStream::writeGrid\n"
-                  << "Dimension " << i << ":\n  global size: " << dims[i] << "\n  global min: " << gmin
-                  << "\n  global max: " << g.global_max[i] << "\n  local start: " << locstart[i]
-                  << "\n  mlo: " << mlo[i] << "\n  mhi: " << mhi[i] << "\n  llo: " << llo[i] << "\n  lhi: " << lhi[i]
-                  << "\n  local size: " << locdims[i] << "\n  global min: " << gmin << "\n";
-        exit(-1);
+    for (const HdfPiece<T, rank> &piece : pieces) {
+      for (size_t i = 0; i < rank; ++i) {
+        SCHNEK_ASSERT(
+            piece.localMin[i] >= layout.globalMin[i] && piece.localMax[i] <= layout.globalMax[i],
+            "HdfOStream::writeDataset: piece exceeds global extent in dimension "
+                << i << " (global " << layout.globalMin[i] << ".." << layout.globalMax[i] << ", local "
+                << piece.localMin[i] << ".." << piece.localMax[i] << ")"
+        );
+        SCHNEK_ASSERT(
+            piece.localMin[i] >= piece.memLo[i] && piece.localMax[i] <= piece.memHi[i],
+            "HdfOStream::writeDataset: piece exceeds buffer extent in dimension " << i
+        );
       }
     }
 
-    const T *data = g.grid.getRawData();
-    hid_t ret;
+    herr_t ret;
 
-    /* setup dimensionality object */
-#if defined(H5_HAVE_PARALLEL) && defined(SCHNEK_USE_HDF_PARALLEL)
-    hid_t sid = H5Screate_simple(FieldType::Rank, dims, NULL);
-#else
-    hid_t sid = H5Screate_simple(FieldType::Rank, memdims, NULL);
-#endif
+    hid_t sid = H5Screate_simple(rank, dims, NULL);
+    SCHNEK_ASSERT(sid > -1, "HdfOStream::writeDataset: could not create dataspace");
 
-    assert(sid > -1);
-
-    /* create a dataset */
-#if H5Dcreate_vers == 2
     hid_t dataset =
         H5Dcreate(file_id, dset_name.c_str(), H5DataType<T>::type, sid, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
-#else
-    hid_t dataset = H5Dcreate(file_id, dset_name.c_str(), H5DataType<T>::type, sid, H5P_DEFAULT);
-#endif
+    SCHNEK_ASSERT(dataset > -1, "HdfOStream::writeDataset: could not create dataset " << dset_name);
 
-    assert(dataset > -1);
-
+    size_t rounds = pieces.size();
 #if defined(H5_HAVE_PARALLEL) && defined(SCHNEK_USE_HDF_PARALLEL)
-    /* create a file dataspace independently */
-    hid_t file_dataspace = H5Dget_space(dataset);
-    assert(file_dataspace > -1);
-
-    ret = H5Sselect_hyperslab(file_dataspace, H5S_SELECT_SET, locstart, NULL, locdims, NULL);
-    assert(ret != -1);
-
-    /* create a memory dataspace independently */
-    hid_t mem_dataspace = H5Screate_simple(FieldType::Rank, memdims, NULL);
-    assert(mem_dataspace > -1);
-
-    ret = H5Sselect_hyperslab(mem_dataspace, H5S_SELECT_SET, memstart, NULL, locdims, NULL);
-    assert(ret != -1);
-    //  hid_t mem_dataspace = H5Dget_space(dataset);
-
-    /* write data independently */
-    ret = H5Dwrite(dataset, H5DataType<T>::type, mem_dataspace, file_dataspace, dxpl_id, data);
-
-    assert(ret != -1);
-
-    /* release dataspace ID */
-    H5Sclose(mem_dataspace);
-    H5Sclose(file_dataspace);
-#else
-    /* write data on single processor */
-    ret = H5Dwrite(dataset, H5DataType<T>::type, H5S_ALL, H5S_ALL, H5P_DEFAULT, data);
-    assert(ret != -1);
+    // all processes must make the same number of collective writes
+    unsigned long localRounds = rounds;
+    unsigned long maxRounds = 0;
+    MPI_Allreduce(&localRounds, &maxRounds, 1, MPI_UNSIGNED_LONG, MPI_MAX, mpiComm);
+    rounds = std::max<size_t>(maxRounds, 1);
 #endif
+
+    for (size_t round = 0; round < rounds; ++round) {
+      hid_t file_dataspace = H5Dget_space(dataset);
+      SCHNEK_ASSERT(file_dataspace > -1, "HdfOStream::writeDataset: could not get file dataspace");
+
+      if (round < pieces.size()) {
+        const HdfPiece<T, rank> &piece = pieces[round];
+
+        hsize_t locdims[rank];
+        hsize_t memdims[rank];
+        hsize_t locstart[rank];
+        hsize_t memstart[rank];
+        bool empty = false;
+
+        for (size_t i = 0; i < rank; ++i) {
+          locdims[i] = piece.localMax[i] >= piece.localMin[i] ? 1 + piece.localMax[i] - piece.localMin[i] : 0;
+          locstart[i] = piece.localMin[i] - layout.globalMin[i];
+          memdims[i] = 1 + piece.memHi[i] - piece.memLo[i];
+          memstart[i] = piece.localMin[i] - piece.memLo[i];
+          if (locdims[i] == 0) empty = true;
+        }
+
+        hid_t mem_dataspace = H5Screate_simple(rank, memdims, NULL);
+        SCHNEK_ASSERT(mem_dataspace > -1, "HdfOStream::writeDataset: could not create memory dataspace");
+
+        if (empty) {
+          H5Sselect_none(file_dataspace);
+          H5Sselect_none(mem_dataspace);
+        } else {
+          ret = H5Sselect_hyperslab(file_dataspace, H5S_SELECT_SET, locstart, NULL, locdims, NULL);
+          SCHNEK_ASSERT(ret >= 0, "HdfOStream::writeDataset: file hyperslab selection failed");
+          ret = H5Sselect_hyperslab(mem_dataspace, H5S_SELECT_SET, memstart, NULL, locdims, NULL);
+          SCHNEK_ASSERT(ret >= 0, "HdfOStream::writeDataset: memory hyperslab selection failed");
+        }
+
+        ret = H5Dwrite(dataset, H5DataType<T>::type, mem_dataspace, file_dataspace, dxpl_id, piece.data);
+        SCHNEK_ASSERT(ret >= 0, "HdfOStream::writeDataset: write failed");
+        H5Sclose(mem_dataspace);
+      } else {
+        // padding round: participate in the collective write without data
+        hsize_t memdims[rank];
+        for (size_t i = 0; i < rank; ++i) memdims[i] = 1;
+
+        hid_t mem_dataspace = H5Screate_simple(rank, memdims, NULL);
+        SCHNEK_ASSERT(mem_dataspace > -1, "HdfOStream::writeDataset: could not create memory dataspace");
+        H5Sselect_none(file_dataspace);
+        H5Sselect_none(mem_dataspace);
+
+        const T dummy = T();
+        ret = H5Dwrite(dataset, H5DataType<T>::type, mem_dataspace, file_dataspace, dxpl_id, &dummy);
+        SCHNEK_ASSERT(ret >= 0, "HdfOStream::writeDataset: empty write failed");
+        H5Sclose(mem_dataspace);
+      }
+      H5Sclose(file_dataspace);
+    }
 
     /* now write the attributes */
-
     int mpi_rank = 0;
 #if defined(H5_HAVE_PARALLEL) && defined(SCHNEK_USE_HDF_PARALLEL)
-    MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
+    MPI_Comm_rank(mpiComm, &mpi_rank);
 #endif
 
     if (mpi_rank == 0) {
-      /* Create the data space for the attribute. */
       typedef std::pair<std::string, HdfAttributes::pInfo> attPair;
       for (attPair p : attributes->attributes) {
         HdfAttributes::Info &info = *(p.second);
 
         const hid_t dataspace_id = H5Screate_simple(1, &info.dims, NULL);
-        /* Create a dataset attribute. */
         const hid_t attribute_id =
             H5Acreate2(dataset, p.first.c_str(), info.type, dataspace_id, H5P_DEFAULT, H5P_DEFAULT);
 
-        /* Write the attribute data. */
         ret = H5Awrite(attribute_id, info.type, info.buffer);
-        assert(ret != -1);
+        SCHNEK_ASSERT(ret >= 0, "HdfOStream::writeDataset: could not write attribute " << p.first);
 
-        /* Close the attribute. */
         H5Aclose(attribute_id);
-
-        /* Close the dataspace. */
         H5Sclose(dataspace_id);
       }
     }
 
-    /* close dataset collectively */
     ret = H5Dclose(dataset);
-    assert(ret != -1);
+    SCHNEK_ASSERT(ret >= 0, "HdfOStream::writeDataset: could not close dataset");
 
-    /* release all IDs created */
     H5Sclose(sid);
+  }
+
+  template<typename FieldType>
+  void HdfOStream::writeGrid(GridContainer<FieldType> &g) {
+    typedef typename FieldType::value_type T;
+    constexpr size_t rank = FieldType::Rank;
+
+    HdfDatasetLayout<rank> layout;
+    HdfPiece<T, rank> piece;
+    piece.data = g.grid.getRawData();
+    for (size_t i = 0; i < rank; ++i) {
+      layout.globalMin[i] = g.global_min[i];
+      layout.globalMax[i] = g.global_max[i];
+      piece.memLo[i] = g.grid.getLo()[i];
+      piece.memHi[i] = g.grid.getHi()[i];
+      piece.localMin[i] = g.local_min[i];
+      piece.localMax[i] = g.local_max[i];
+    }
+
+    writeDataset(layout, std::vector<HdfPiece<T, rank> >{piece});
   }
 
   template<typename InnerType>
