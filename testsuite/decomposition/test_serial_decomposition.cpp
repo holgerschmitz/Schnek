@@ -206,6 +206,14 @@ BOOST_AUTO_TEST_CASE( init_1d )
   BOOST_CHECK_EQUAL(decomposition.getUniqueId(), 0);
 }
 
+#ifdef SCHNEK_HAVE_MPI
+BOOST_AUTO_TEST_CASE( communicator_is_world )
+{
+  schnek::SerialDomainDecomposition<1> decomposition;
+  BOOST_CHECK(decomposition.getCommunicator() == MPI_COMM_WORLD);
+}
+#endif
+
 BOOST_AUTO_TEST_CASE( migrate_wraps_periodic_particle_positions )
 {
   using Container = std::vector<SerialWrapParticle>;

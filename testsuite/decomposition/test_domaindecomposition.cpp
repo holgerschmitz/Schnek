@@ -153,6 +153,41 @@ BOOST_AUTO_TEST_CASE( register_multiple_grids_2d )
   BOOST_CHECK_NE(reg1.id, reg2.id);
 }
 
+BOOST_AUTO_TEST_CASE( registration_global_range_full_and_subrange )
+{
+  using GridType = schnek::Grid<double, 1>;
+  using RangeType = schnek::Range<ptrdiff_t, 1>;
+  using DomainType = schnek::Range<double, 1>;
+  using IndexType = schnek::Array<ptrdiff_t, 1>;
+  using DomainLimitType = schnek::Array<double, 1>;
+
+  MockDomainDecomposition<1> decomposition;
+  RangeType globalRange(IndexType(0), IndexType(14));
+  decomposition.setGlobalRange(globalRange);
+  decomposition.setGlobalDomain(DomainType(DomainLimitType(0.0), DomainLimitType(15.0)));
+
+  schnek::GridFactory<GridType> factory;
+  RangeType subRange(IndexType(3), IndexType(9));
+  schnek::GridRegistration full = decomposition.registerField(factory);
+  schnek::GridRegistration sub = decomposition.registerField(factory, subRange);
+
+  RangeType fullResult = decomposition.getRegistrationGlobalRange(full);
+  BOOST_CHECK_EQUAL(fullResult.getLo()[0], 0);
+  BOOST_CHECK_EQUAL(fullResult.getHi()[0], 14);
+
+  RangeType subResult = decomposition.getRegistrationGlobalRange(sub);
+  BOOST_CHECK_EQUAL(subResult.getLo()[0], 3);
+  BOOST_CHECK_EQUAL(subResult.getHi()[0], 9);
+}
+
+#ifdef SCHNEK_HAVE_MPI
+BOOST_AUTO_TEST_CASE( default_communicator_is_world )
+{
+  MockDomainDecomposition<1> decomposition;
+  BOOST_CHECK(decomposition.getCommunicator() == MPI_COMM_WORLD);
+}
+#endif
+
 BOOST_AUTO_TEST_CASE( register_subrange_intersections_1d )
 {
   using FieldType = schnek::Field<double, 1>;
