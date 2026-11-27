@@ -24,7 +24,9 @@
  *
  */
 
+#if defined(H5_HAVE_PARALLEL) && defined(SCHNEK_USE_HDF_PARALLEL)
 #include <mpi.h>
+#endif
 
 #include <algorithm>
 
@@ -38,7 +40,8 @@ namespace schnek {
   void HdfAttributes::set(std::string name, const T *value, hsize_t dims) {
     pInfo info(new Info);
     info->type = H5DataType<T>::type;
-    info->buffer = value;
+    const char *bytes = reinterpret_cast<const char *>(value);
+    info->buffer.assign(bytes, bytes + dims * sizeof(T));
     info->dims = dims;
     this->attributes[name] = info;
   }
@@ -47,7 +50,8 @@ namespace schnek {
   void HdfAttributes::set(std::string name, const T &value, hsize_t dims) {
     pInfo info(new Info);
     info->type = H5DataType<T>::type;
-    info->buffer = &value;
+    const char *bytes = reinterpret_cast<const char *>(&value);
+    info->buffer.assign(bytes, bytes + dims * sizeof(T));
     info->dims = dims;
     this->attributes[name] = info;
   }
@@ -83,59 +87,44 @@ namespace schnek {
       memdims[i] = mhi[i] - mlo[i] + 1;
       memstart[i] = llo[i] - mlo[i];
 
-      if (dims[i] < (locstart[i] + locdims[i])) {
-        std::cerr << "FATAL ERROR!\n"
-                  << "  in HdfIStream::readGrid\n"
-                  << "Dimension " << i << ":\n  global size: " << dims[i] << "\n  global min: " << gmin
-                  << "\n  global max: " << g.global_max[i] << "\n  local start: " << locstart[i]
-                  << "\n  mlo: " << mlo[i] << "\n  mhi: " << mhi[i] << "\n  llo: " << llo[i] << "\n  lhi: " << lhi[i]
-                  << "\n  local size: " << locdims[i] << "\n  global min: " << gmin << "\n";
-        exit(-1);
-      }
+      SCHNEK_ASSERT(
+          dims[i] >= (locstart[i] + locdims[i]),
+          "HdfIStream::readGrid: local region exceeds global extent in dimension "
+              << i << "\n  global size: " << dims[i] << "\n  global min: " << gmin << "\n  global max: "
+              << g.global_max[i] << "\n  local start: " << locstart[i] << "\n  mlo: " << mlo[i] << "\n  mhi: " << mhi[i]
+              << "\n  llo: " << llo[i] << "\n  lhi: " << lhi[i] << "\n  local size: " << locdims[i]
+      );
     }
 
     T *data = g.grid.getRawData();
-    hid_t ret;
-
     /* open the dataset collectively */
-#if H5Dopen_vers == 2
-    hid_t dataset = H5Dopen(file_id, dset_name.c_str(), H5P_DEFAULT);
-#else
-    hid_t dataset = H5Dopen(file_id, dset_name.c_str());
-#endif
-
-    assert(dataset != -1);
+    hid_t dataset = H5Dopen2(file_id, dset_name.c_str(), H5P_DEFAULT);
+    SCHNEK_ASSERT(dataset >= 0, "HdfIStream::readGrid: could not open dataset " << dset_name);
 
 #if defined(H5_HAVE_PARALLEL) && defined(SCHNEK_USE_HDF_PARALLEL)
     /* create a file dataspace independently */
     hid_t file_dataspace = H5Dget_space(dataset);
-    assert(file_dataspace != -1);
-
-    ret = H5Sselect_hyperslab(file_dataspace, H5S_SELECT_SET, locstart, NULL, locdims, NULL);
-    assert(ret != -1);
+    SCHNEK_ASSERT(file_dataspace >= 0, "HdfIStream::readGrid: could not get file dataspace");
+    SCHNEK_H5CHECK(H5Sselect_hyperslab(file_dataspace, H5S_SELECT_SET, locstart, NULL, locdims, NULL));
 
     /* create a memory dataspace independently */
     hid_t mem_dataspace = H5Screate_simple(FieldType::Rank, memdims, NULL);
-    assert(mem_dataspace != -1);
-    ret = H5Sselect_hyperslab(mem_dataspace, H5S_SELECT_SET, memstart, NULL, locdims, NULL);
-    assert(ret != -1);
+    SCHNEK_ASSERT(mem_dataspace >= 0, "HdfIStream::readGrid: could not create memory dataspace");
+    SCHNEK_H5CHECK(H5Sselect_hyperslab(mem_dataspace, H5S_SELECT_SET, memstart, NULL, locdims, NULL));
 
     /* read the data independently */
-    ret = H5Dread(dataset, H5DataType<T>::type, mem_dataspace, file_dataspace, H5P_DEFAULT, data);
-    assert(ret != -1);
+    SCHNEK_H5CHECK(H5Dread(dataset, H5DataType<T>::type, mem_dataspace, file_dataspace, H5P_DEFAULT, data));
 
     /* release all IDs created */
     H5Sclose(mem_dataspace);
     H5Sclose(file_dataspace);
 #else
     /* read the data on single processor */
-    ret = H5Dread(dataset, H5DataType<T>::type, H5S_ALL, H5S_ALL, H5P_DEFAULT, data);
-    assert(ret != -1);
+    SCHNEK_H5CHECK(H5Dread(dataset, H5DataType<T>::type, H5S_ALL, H5S_ALL, H5P_DEFAULT, data));
 #endif
 
     /* close dataset collectively */
-    ret = H5Dclose(dataset);
-    assert(ret != -1);
+    SCHNEK_H5CHECK(H5Dclose(dataset));
   }
 
   template<typename T, size_t rank>
@@ -166,13 +155,11 @@ namespace schnek {
       }
     }
 
-    herr_t ret;
-
     hid_t sid = H5Screate_simple(rank, dims, NULL);
     SCHNEK_ASSERT(sid > -1, "HdfOStream::writeDataset: could not create dataspace");
 
     hid_t dataset =
-        H5Dcreate(file_id, dset_name.c_str(), H5DataType<T>::type, sid, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+        H5Dcreate2(file_id, dset_name.c_str(), H5DataType<T>::type, sid, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
     SCHNEK_ASSERT(dataset > -1, "HdfOStream::writeDataset: could not create dataset " << dset_name);
 
     size_t rounds = pieces.size();
@@ -212,14 +199,11 @@ namespace schnek {
           H5Sselect_none(file_dataspace);
           H5Sselect_none(mem_dataspace);
         } else {
-          ret = H5Sselect_hyperslab(file_dataspace, H5S_SELECT_SET, locstart, NULL, locdims, NULL);
-          SCHNEK_ASSERT(ret >= 0, "HdfOStream::writeDataset: file hyperslab selection failed");
-          ret = H5Sselect_hyperslab(mem_dataspace, H5S_SELECT_SET, memstart, NULL, locdims, NULL);
-          SCHNEK_ASSERT(ret >= 0, "HdfOStream::writeDataset: memory hyperslab selection failed");
+          SCHNEK_H5CHECK(H5Sselect_hyperslab(file_dataspace, H5S_SELECT_SET, locstart, NULL, locdims, NULL));
+          SCHNEK_H5CHECK(H5Sselect_hyperslab(mem_dataspace, H5S_SELECT_SET, memstart, NULL, locdims, NULL));
         }
 
-        ret = H5Dwrite(dataset, H5DataType<T>::type, mem_dataspace, file_dataspace, dxpl_id, piece.data);
-        SCHNEK_ASSERT(ret >= 0, "HdfOStream::writeDataset: write failed");
+        SCHNEK_H5CHECK(H5Dwrite(dataset, H5DataType<T>::type, mem_dataspace, file_dataspace, dxpl_id, piece.data));
         H5Sclose(mem_dataspace);
       } else {
         // padding round: participate in the collective write without data
@@ -232,14 +216,13 @@ namespace schnek {
         H5Sselect_none(mem_dataspace);
 
         const T dummy = T();
-        ret = H5Dwrite(dataset, H5DataType<T>::type, mem_dataspace, file_dataspace, dxpl_id, &dummy);
-        SCHNEK_ASSERT(ret >= 0, "HdfOStream::writeDataset: empty write failed");
+        SCHNEK_H5CHECK(H5Dwrite(dataset, H5DataType<T>::type, mem_dataspace, file_dataspace, dxpl_id, &dummy));
         H5Sclose(mem_dataspace);
       }
       H5Sclose(file_dataspace);
     }
 
-    /* now write the attributes */
+    /* now write the attributes from the lowest active rank (rank 0 of the active communicator) */
     int mpi_rank = 0;
 #if defined(H5_HAVE_PARALLEL) && defined(SCHNEK_USE_HDF_PARALLEL)
     MPI_Comm_rank(mpiComm, &mpi_rank);
@@ -253,18 +236,16 @@ namespace schnek {
         const hid_t dataspace_id = H5Screate_simple(1, &info.dims, NULL);
         const hid_t attribute_id =
             H5Acreate2(dataset, p.first.c_str(), info.type, dataspace_id, H5P_DEFAULT, H5P_DEFAULT);
+        SCHNEK_ASSERT(attribute_id >= 0, "HdfOStream::writeDataset: could not create attribute " << p.first);
 
-        ret = H5Awrite(attribute_id, info.type, info.buffer);
-        SCHNEK_ASSERT(ret >= 0, "HdfOStream::writeDataset: could not write attribute " << p.first);
+        SCHNEK_H5CHECK(H5Awrite(attribute_id, info.type, info.buffer.data()));
 
         H5Aclose(attribute_id);
         H5Sclose(dataspace_id);
       }
     }
 
-    ret = H5Dclose(dataset);
-    SCHNEK_ASSERT(ret >= 0, "HdfOStream::writeDataset: could not close dataset");
-
+    SCHNEK_H5CHECK(H5Dclose(dataset));
     H5Sclose(sid);
   }
 
@@ -318,76 +299,66 @@ namespace schnek {
   // HDFGridDiagnostic
   //------------------------------------------------------------------------------
 
-  template<typename Type, class DiagnosticType>
-  std::string HDFGridDiagnostic<Type, DiagnosticType>::getDatasetName() {
+  template<typename Type, class DecompositionType, class DiagnosticType>
+  std::string HDFGridDiagnostic<Type, DecompositionType, DiagnosticType>::getDatasetName() {
     return "data";
   }
 
-  template<typename Type, class DiagnosticType>
-  void HDFGridDiagnostic<Type, DiagnosticType>::open(const std::string &fname) {
-    output.open(fname.c_str());
+  template<typename Type, class DecompositionType, class DiagnosticType>
+  void HDFGridDiagnostic<Type, DecompositionType, DiagnosticType>::initParameters(BlockParameters &blockPars) {
+    DiagnosticType::initParameters(blockPars);
+    blockPars.addParameter("field", &fieldName);
   }
 
-  template<typename Type, class DiagnosticType>
-  void HDFGridDiagnostic<Type, DiagnosticType>::write() {
-    output.setBlockName(this->getDatasetName());
-    output.setAttributes(this->getAttributes());
-    output.writeGrid(container);
-  }
-
-  template<typename Type, class DiagnosticType>
-  void HDFGridDiagnostic<Type, DiagnosticType>::close() {
-    output.close();
-  }
-
-  template<typename Type, class DiagnosticType>
-  void HDFGridDiagnostic<Type, DiagnosticType>::init() {
-    SimpleDiagnostic<Type, Type, DiagnosticType>::init();
-
-    if (!this->isDerived()) {
-      CopyToContainer<Type>::copy(this->field, container);
-      container.global_min = this->getGlobalMin();
-      container.global_max = this->getGlobalMax();
+  template<typename Type, class DecompositionType, class DiagnosticType>
+  void HDFGridDiagnostic<Type, DecompositionType, DiagnosticType>::init() {
+    if (getRegistration().id < 0) {
+      this->retrieveData(fieldName, registration);
     }
   }
 
-  //------------------------------------------------------------------------------
-  // HDFGridRegistrationDiagnostic
-  //------------------------------------------------------------------------------
-
   template<typename Type, class DecompositionType, class DiagnosticType>
-  std::string HDFGridRegistrationDiagnostic<Type, DecompositionType, DiagnosticType>::getDatasetName() {
-    return "data";
-  }
-
-  template<typename Type, class DecompositionType, class DiagnosticType>
-  void HDFGridRegistrationDiagnostic<Type, DecompositionType, DiagnosticType>::init() {
-    SimpleDiagnostic<GridRegistration, GridRegistration, DiagnosticType>::init();
-
-    container.global_min = this->getGlobalMin();
-    container.global_max = this->getGlobalMax();
-  }
-
-  template<typename Type, class DecompositionType, class DiagnosticType>
-  void HDFGridRegistrationDiagnostic<Type, DecompositionType, DiagnosticType>::open(const std::string &fname) {
+  void HDFGridDiagnostic<Type, DecompositionType, DiagnosticType>::open(const std::string &fname) {
+#if defined(H5_HAVE_PARALLEL) && defined(SCHNEK_USE_HDF_PARALLEL)
+    output.setCommunicator(getDecomposition().getCommunicator());
+#endif
     output.open(fname.c_str());
+    // set once so that repeated writes continue the `data`, `data1`, ... counter
+    output.setBlockName(getDatasetName());
   }
 
   template<typename Type, class DecompositionType, class DiagnosticType>
-  void HDFGridRegistrationDiagnostic<Type, DecompositionType, DiagnosticType>::write() {
-    output.setBlockName(this->getDatasetName());
-    output.setAttributes(this->getAttributes());
+  void HDFGridDiagnostic<Type, DecompositionType, DiagnosticType>::write() {
+    GridRegistration reg = getRegistration();
+    DecompositionType &decomposition = getDecomposition();
 
-    auto context = getDecomposition().getGridContext({this->field});
-    context.forEach([this](const typename DecompositionType::RangeType &range, Type &grid) {
-      (void)range;
-      CopyToContainer<Type>::copy(grid, this->container);
-      this->output.writeGrid(this->container);
+    HdfDatasetLayout<rank> layout;
+    RangeType globalRange = decomposition.getRegistrationGlobalRange(reg);
+    for (size_t i = 0; i < rank; ++i) {
+      layout.globalMin[i] = globalRange.getLo()[i];
+      layout.globalMax[i] = globalRange.getHi()[i];
+    }
+
+    std::vector<HdfPiece<value_type, rank> > pieces;
+    auto context = decomposition.getGridContext({reg});
+    context.forEach([&pieces](const RangeType &range, Type &grid) {
+      HdfPiece<value_type, rank> piece;
+      piece.data = grid.getRawData();
+      for (size_t i = 0; i < rank; ++i) {
+        piece.memLo[i] = grid.getLo()[i];
+        piece.memHi[i] = grid.getHi()[i];
+        piece.localMin[i] = range.getLo()[i];
+        piece.localMax[i] = range.getHi()[i];
+      }
+      pieces.push_back(piece);
     });
+
+    output.setAttributes(getAttributes());
+    output.writeDataset(layout, pieces);
   }
 
   template<typename Type, class DecompositionType, class DiagnosticType>
-  void HDFGridRegistrationDiagnostic<Type, DecompositionType, DiagnosticType>::close() {
+  void HDFGridDiagnostic<Type, DecompositionType, DiagnosticType>::close() {
     output.close();
   }
 

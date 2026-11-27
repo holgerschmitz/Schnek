@@ -28,6 +28,7 @@
 
 #ifdef SCHNEK_HAVE_HDF5
 
+#include "../util/exceptions.hpp"
 #include "../util/logger.hpp"
 #include "hdfdiagnostic.hpp"
 
@@ -47,7 +48,10 @@ HdfStream::HdfStream()
       activeModified(false)
 #if defined(H5_HAVE_PARALLEL) && defined(SCHNEK_USE_HDF_PARALLEL)
       ,
-      commSet(false)
+      commSet(false),
+      baseComm(MPI_COMM_WORLD),
+      baseCommSet(false),
+      ownsComm(false)
 #endif
 {
 }
@@ -62,7 +66,10 @@ HdfStream::HdfStream(const HdfStream& hdf)
       activeModified(false)
 #if defined(H5_HAVE_PARALLEL) && defined(SCHNEK_USE_HDF_PARALLEL)
       ,
-      commSet(false)
+      commSet(false),
+      baseComm(hdf.baseComm),
+      baseCommSet(hdf.baseCommSet),
+      ownsComm(false)
 #endif
 {
 }
@@ -76,14 +83,21 @@ HdfStream& HdfStream::operator=(const HdfStream& hdf) {
   active = hdf.active;
   activeModified = hdf.activeModified;
 #if defined(H5_HAVE_PARALLEL) && defined(SCHNEK_USE_HDF_PARALLEL)
+  freeActiveComm();
+  baseComm = hdf.baseComm;
+  baseCommSet = hdf.baseCommSet;
   mpiComm = hdf.mpiComm;
   commSet = hdf.commSet;
+  ownsComm = false;
 #endif
   return *this;
 }
 
 HdfStream::~HdfStream() {
   close();
+#if defined(H5_HAVE_PARALLEL) && defined(SCHNEK_USE_HDF_PARALLEL)
+  freeActiveComm();
+#endif
 }
 
 void HdfStream::close() {
@@ -123,44 +137,51 @@ std::string HdfStream::getNextBlockName() {
 }
 
 #if defined(H5_HAVE_PARALLEL) && defined(SCHNEK_USE_HDF_PARALLEL)
+void HdfStream::freeActiveComm() {
+  if (ownsComm && mpiComm != MPI_COMM_NULL) {
+    MPI_Comm_free(&mpiComm);
+  }
+  ownsComm = false;
+  commSet = false;
+}
+
 void HdfStream::makeMPIGroup() {
   if (!activeModified) {
     if (!commSet) {
-      mpiComm = MPI_COMM_WORLD;
+      mpiComm = baseComm;
       commSet = true;
     }
     return;
   }
 
+  freeActiveComm();
+
   int rank, size;
-  MPI_Group worldGroup, activeGroup;
+  MPI_Group baseGroup, activeGroup;
 
-  MPI_Comm_size(MPI_COMM_WORLD, &size);
-  MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-  MPI_Comm_group(MPI_COMM_WORLD, &worldGroup);
+  MPI_Comm_size(baseComm, &size);
+  MPI_Comm_rank(baseComm, &rank);
+  MPI_Comm_group(baseComm, &baseGroup);
 
-  int* inputArr = new int[size];
-  int* activeArr = new int[size];
+  std::vector<int> inputArr(size, 0);
+  std::vector<int> activeArr(size, 0);
 
-  for (int i = 0; i < size; ++i) inputArr[i] = 0;
   if (active) inputArr[rank] = 1;
 
-  MPI_Allreduce(inputArr, activeArr, size, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+  MPI_Allreduce(inputArr.data(), activeArr.data(), size, MPI_INT, MPI_SUM, baseComm);
 
-  int count = 0;
+  std::vector<int> members;
   for (int i = 0; i < size; ++i) {
-    if (activeArr[i] > 0) {
-      inputArr[count] = i;
-      ++count;
-    }
+    if (activeArr[i] > 0) members.push_back(i);
   }
 
-  MPI_Group_incl(worldGroup, count, inputArr, &activeGroup);
-  MPI_Comm_create(MPI_COMM_WORLD, activeGroup, &mpiComm);
+  MPI_Group_incl(baseGroup, static_cast<int>(members.size()), members.data(), &activeGroup);
+  MPI_Comm_create(baseComm, activeGroup, &mpiComm);
+  MPI_Group_free(&activeGroup);
+  MPI_Group_free(&baseGroup);
 
-  delete[] activeArr;
-  delete[] inputArr;
-
+  ownsComm = (mpiComm != MPI_COMM_NULL);
+  commSet = true;
   activeModified = false;
 }
 #endif
@@ -229,6 +250,9 @@ int HdfIStream::open(const char* fname) {
     file_id = H5Fopen(fname, H5F_ACC_RDONLY, H5P_DEFAULT);
   }
 #endif
+  if (active) {
+    SCHNEK_ASSERT(file_id >= 0, "HdfIStream::open: could not open file " << fname);
+  }
   sets_count = 0;
   return 1;
 }
@@ -303,7 +327,9 @@ int HdfOStream::open(const char* fname) {
   dxpl_id = H5P_DEFAULT;
 #endif
 
-  if (active) assert(file_id != -1);
+  if (active) {
+    SCHNEK_ASSERT(file_id >= 0, "HdfOStream::open: could not create file " << fname);
+  }
 
   SCHNEK_TRACE_LOG(3, "Data Transfer Property List Id " << dxpl_id)
 
