@@ -222,27 +222,23 @@ namespace schnek {
       H5Sclose(file_dataspace);
     }
 
-    /* now write the attributes from the lowest active rank (rank 0 of the active communicator) */
-    int mpi_rank = 0;
-#if defined(H5_HAVE_PARALLEL) && defined(SCHNEK_USE_HDF_PARALLEL)
-    MPI_Comm_rank(mpiComm, &mpi_rank);
-#endif
+    /*
+     * Attributes are metadata: in parallel HDF5 creating and writing them is collective, so every
+     * active rank must make the same calls with identical values (HDF5 writes them once).
+     */
+    typedef std::pair<std::string, HdfAttributes::pInfo> attPair;
+    for (attPair p : attributes->attributes) {
+      HdfAttributes::Info &info = *(p.second);
 
-    if (mpi_rank == 0) {
-      typedef std::pair<std::string, HdfAttributes::pInfo> attPair;
-      for (attPair p : attributes->attributes) {
-        HdfAttributes::Info &info = *(p.second);
+      const hid_t dataspace_id = H5Screate_simple(1, &info.dims, NULL);
+      const hid_t attribute_id =
+          H5Acreate2(dataset, p.first.c_str(), info.type, dataspace_id, H5P_DEFAULT, H5P_DEFAULT);
+      SCHNEK_ASSERT(attribute_id >= 0, "HdfOStream::writeDataset: could not create attribute " << p.first);
 
-        const hid_t dataspace_id = H5Screate_simple(1, &info.dims, NULL);
-        const hid_t attribute_id =
-            H5Acreate2(dataset, p.first.c_str(), info.type, dataspace_id, H5P_DEFAULT, H5P_DEFAULT);
-        SCHNEK_ASSERT(attribute_id >= 0, "HdfOStream::writeDataset: could not create attribute " << p.first);
+      SCHNEK_H5CHECK(H5Awrite(attribute_id, info.type, info.buffer.data()));
 
-        SCHNEK_H5CHECK(H5Awrite(attribute_id, info.type, info.buffer.data()));
-
-        H5Aclose(attribute_id);
-        H5Sclose(dataspace_id);
-      }
+      H5Aclose(attribute_id);
+      H5Sclose(dataspace_id);
     }
 
     SCHNEK_H5CHECK(H5Dclose(dataset));
