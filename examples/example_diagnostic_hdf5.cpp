@@ -11,103 +11,102 @@
 #include "../src/grid.hpp"
 #include "../src/diagnostic/diagnostic.hpp"
 #include "../src/diagnostic/hdfdiagnostic.hpp"
+#include "../src/decomposition/mpi_cartesian_decomposition.hpp"
 
 #include "../src/grid/arrayexpression.hpp"
 #include "../src/parser.hpp"
 #include "../src/variables/block.hpp"
 #include <cmath>
+#include <fstream>
+#include <iostream>
 
 using namespace schnek;
 
 typedef Field<double, 2> SimField;
+typedef MpiCartesianDomainDecomposition<2> Decomposition;
+typedef Decomposition::RangeType RangeType;
 
 const int N = 400;
-double dx = 2.0/N;
+double dx = 2.0 / N;
 double dt = 1e-3;
 
-Array<int,2> lo(0,0);
-Array<int,2> hi(N,N);
-
-class Diagnostic : public HDFGridDiagnostic<SimField, SimField*, DeltaTimeDiagnostic>
+/**
+ * The diagnostic needs the decomposition and the grid registration. Both are published by the
+ * simulation block with `addData` and retrieved here. The global extent of the output is taken
+ * from the decomposition, so no `getGlobalMin()`/`getGlobalMax()` is needed.
+ */
+class Diagnostic : public HDFGridDiagnostic<SimField, Decomposition, DeltaTimeDiagnostic>
 {
-  protected:
-    Array<int,2> getGlobalMin() {
-      return lo;
+  public:
+    void init() {
+      retrieveData("decomposition", decomposition);
+      HDFGridDiagnostic<SimField, Decomposition, DeltaTimeDiagnostic>::init();
     }
 
-    Array<int,2> getGlobalMax() {
-      return hi;
-    }
+  protected:
+    Decomposition &getDecomposition() { return *decomposition; }
+
+  private:
+    Decomposition *decomposition;
 };
 
 class Simulation : public Block
 {
   private:
-    MPICartSubdivision<Field<double, 2> > subdivision;
-    Field<double, 2> field;
+    Decomposition decomposition;
+    GridRegistration fieldRegistration;
+
   public:
     void preInit();
     void runSimulation();
 };
 
 void Simulation::preInit() {
-  Array<double,2> domainLo(-1.0, -1.0);
-  Array<double,2> domainHi( 1.0,  1.0);
+  RangeType globalRange(Array<ptrdiff_t, 2>(0, 0), Array<ptrdiff_t, 2>(N, N));
+  Range<double, 2> domain(Array<double, 2>(-1.0, -1.0), Array<double, 2>(1.0, 1.0));
 
-  Range<double, 2> domain(domainLo, domainHi);
-  Array<bool, 2> stagger(false, false);
+  decomposition.setGlobalRange(globalRange);
+  decomposition.setGlobalDomain(domain);
+  decomposition.init();
 
-  subdivision.init(lo, hi, 1);
+  GridFactory<SimField> factory(Array<bool, 2>(false, false), 1);
+  fieldRegistration = decomposition.registerField(factory);
 
-  Array<int,2> localLo = subdivision.getInnerLo();
-  Array<int,2> localHi = subdivision.getInnerHi();
-  Range<double, 2> localDomain = subdivision.getInnerExtent(domain);
-
-  field.resize(localLo, localHi, localDomain, stagger, 1);
-
-  addData("field", field);
+  addData("decomposition", decomposition);
+  addData("field", fieldRegistration);
 }
 
 void Simulation::runSimulation() {
-  Array<int,2> localLo = subdivision.getInnerLo();
-  Array<int,2> localHi = subdivision.getInnerHi();
-
-  Field<double, 2> *pfield = &field;
   double time = 0.0;
 
   DiagnosticManager::instance().setPhysicalTime(&time);
 
-  for (int i=localLo[0]; i<=localHi[0]; ++i)
-    for (int j=localLo[1]; j<=localHi[1]; ++j) {
-      double x = field.indexToPosition(0,i);
-      double y = field.indexToPosition(1,j);
-      field(i,j) = exp(-25*(x*x + y*y));
-    }
+  decomposition.getGridContext({fieldRegistration}).forEach([&](const RangeType &range, SimField &field) {
+    for (ptrdiff_t i = range.getLo()[0]; i <= range.getHi()[0]; ++i)
+      for (ptrdiff_t j = range.getLo()[1]; j <= range.getHi()[1]; ++j) {
+        double x = field.indexToPosition(0, i);
+        double y = field.indexToPosition(1, j);
+        field(i, j) = exp(-25 * (x * x + y * y));
+      }
+  });
 
-  subdivision.exchange(field);
+  decomposition.exchange(fieldRegistration);
 
   DiagnosticManager::instance().execute();
 
-  for (int t=0; t<1000; ++t) {
+  for (int t = 0; t < 1000; ++t) {
+    decomposition.getGridContext({fieldRegistration}).forEach([&](const RangeType &range, SimField &field) {
+      for (ptrdiff_t i = range.getLo()[0]; i <= range.getHi()[0]; ++i)
+        for (ptrdiff_t j = range.getLo()[1]; j <= range.getHi()[1]; ++j)
+          field(i, j) = field(i, j)
+              + dt * (field(i - 1, j) + field(i + 1, j) + field(i, j - 1) + field(i, j + 1) - 4 * field(i, j));
+    });
 
-    for (int i=localLo[0]; i<=localHi[0]; ++i)
-      for (int j=localLo[1]; j<=localHi[1]; j+=2) {
-        field(i,j) = field(i,j)
-            + dt*(field(i-1,j) + field(i+1,j)
-                + field(i,j-1) + field(i,j+1) - 4*field(i,j));
-      }
-
-    subdivision.exchange(field);
+    decomposition.exchange(fieldRegistration);
 
     time += dt;
     DiagnosticManager::instance().execute();
   }
-
-  std::cout << subdivision.getUniqueId() << " ("
-      << localLo[0] << " "<< localLo[1] << ") ("
-      << localHi[0] << " "<< localHi[1] << ")"
-      << std::endl;
-
 }
 
 int main(int argc, char **argv)
