@@ -106,6 +106,21 @@ namespace schnek {
   }
 
   template<size_t rank, template<size_t> class CheckingPolicy>
+  std::vector<typename MpiCartesianDomainDecomposition<rank, CheckingPolicy>::Neighbour>
+  MpiCartesianDomainDecomposition<rank, CheckingPolicy>::getNeighbours(
+      const LocalRegion &region, std::size_t dim, Side side
+  ) const {
+    SCHNEK_ASSERT(initialised, "MpiCartesianDomainDecomposition has not been initialised");
+    SCHNEK_ASSERT(dim < rank, "Dimension out of range");
+    SCHNEK_ASSERT(region.index == 0, "MpiCartesianDomainDecomposition only supports local region index 0");
+
+    int prev = MPI_PROC_NULL;
+    int next = MPI_PROC_NULL;
+    mpi.MPI_Cart_shift(comm, static_cast<int>(dim), 1, &prev, &next);
+    return {{side == Side::Lo ? prev : next, 0}};
+  }
+
+  template<size_t rank, template<size_t> class CheckingPolicy>
   template<typename T>
   T MpiCartesianDomainDecomposition<rank, CheckingPolicy>::allReduce(T value, MPI_Op op) const {
     SCHNEK_ASSERT(initialised, "MpiCartesianDomainDecomposition has not been initialised");
