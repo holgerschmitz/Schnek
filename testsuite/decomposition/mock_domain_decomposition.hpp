@@ -25,6 +25,9 @@ namespace schnek {
         using Base = schnek::DomainDecomposition<rank, CheckingPolicy>;
         using RangeType = typename Base::RangeType;
         using DomainType = typename Base::DomainType;
+        using LocalRegion = typename Base::LocalRegion;
+        using Neighbour = typename Base::Neighbour;
+        using Side = typename Base::Side;
         using RegistrationVariant = typename Base::RegistrationVariant;
 
         MockDomainDecomposition() : Base() {}
@@ -38,6 +41,41 @@ namespace schnek {
         int getUniqueId() const override { return 0; }
         bool master() const override { return true; }
         int numProcs() const override { return 1; }
+
+        std::vector<Neighbour> getNeighbours(const LocalRegion &region, std::size_t dim, Side side) const override {
+          SCHNEK_ASSERT(dim < rank, "Dimension out of range");
+          SCHNEK_ASSERT(region.index < this->localRangeCount(), "Invalid local region index");
+
+          const ptrdiff_t shiftedCell =
+              side == Side::Lo
+                  ? (region.range.getLo()[dim] == this->globalRange.getLo()[dim]
+                         ? this->globalRange.getHi()[dim]
+                         : region.range.getLo()[dim] - 1)
+                  : (region.range.getHi()[dim] == this->globalRange.getHi()[dim]
+                         ? this->globalRange.getLo()[dim]
+                         : region.range.getHi()[dim] + 1);
+
+          std::vector<Neighbour> neighbours;
+          for (const LocalRegion &candidate : this->getLocalRegions()) {
+            bool intersectsFace = true;
+            for (std::size_t d = 0; d < rank; ++d) {
+              if (d == dim) {
+                if (shiftedCell < candidate.range.getLo()[d] || shiftedCell > candidate.range.getHi()[d]) {
+                  intersectsFace = false;
+                  break;
+                }
+              } else if (candidate.range.getHi()[d] < region.range.getLo()[d] ||
+                         candidate.range.getLo()[d] > region.range.getHi()[d]) {
+                intersectsFace = false;
+                break;
+              }
+            }
+            if (intersectsFace) {
+              neighbours.push_back({0, candidate.index});
+            }
+          }
+          return neighbours;
+        }
 
         void exchangeGrid(const schnek::internal::pGridWrapper &wrapper, bool useFieldInfo) override {
           (void)wrapper;
