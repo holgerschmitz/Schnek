@@ -95,6 +95,9 @@ namespace schnek {
       typedef typename DomainDecomposition<rank, CheckingPolicy>::LimitType LimitType;
       typedef typename DomainDecomposition<rank, CheckingPolicy>::RangeType RangeType;
       typedef typename DomainDecomposition<rank, CheckingPolicy>::DomainType DomainType;
+      typedef typename DomainDecomposition<rank, CheckingPolicy>::LocalRegion LocalRegion;
+      typedef typename DomainDecomposition<rank, CheckingPolicy>::Neighbour Neighbour;
+      typedef typename DomainDecomposition<rank, CheckingPolicy>::Side Side;
 
       template<size_t projRank>
       using ProjectedRegistration = ProjectedGridRegistration<projRank, rank>;
@@ -163,6 +166,8 @@ namespace schnek {
        * @return the number of processes in the MPI communicator
        */
       int numProcs() const override;
+
+      std::vector<Neighbour> getNeighbours(const LocalRegion &region, std::size_t dim, Side side) const override;
 
       double avgReduce(double value) const override;
       int avgReduce(int value) const override;
