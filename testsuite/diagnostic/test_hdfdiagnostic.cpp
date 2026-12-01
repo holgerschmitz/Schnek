@@ -250,6 +250,93 @@ BOOST_AUTO_TEST_CASE(diagnostic_sub_range_extent)
   std::remove(filename.c_str());
 }
 
+BOOST_AUTO_TEST_CASE(diagnostic_write_after_rebalance)
+{
+  Idx lo(0, 0);
+  Idx hi(3, 2);
+  RangeType globalRange(lo, hi);
+  DomainType domain(schnek::Array<double, 2>(0.0, 0.0), schnek::Array<double, 2>(1.0, 1.0));
+
+  MockDomainDecomposition<2> decomposition;
+  setupDecomposition(decomposition, globalRange);
+  decomposition.testAddLocalRange(globalRange, domain);
+
+  schnek::GridFactory<GridType> factory;
+  schnek::GridRegistration registration = decomposition.registerField(factory);
+
+  auto fill = [&](double offset) {
+    decomposition.getGridContext({registration}).forEach([&](const RangeType &range, GridType &grid) {
+      for (ptrdiff_t i = range.getLo()[0]; i <= range.getHi()[0]; ++i)
+        for (ptrdiff_t j = range.getLo()[1]; j <= range.getHi()[1]; ++j) grid(i, j) = expected(i, j) + offset;
+    });
+  };
+
+  fill(0.0);
+
+  DiagnosticTest<GridType> diagnostic(decomposition, registration);
+  diagnostic.init();
+
+  const std::string filename = "test_hdf_diag_rebalance.h5";
+  diagnostic.open(filename);
+  diagnostic.write();
+
+  // Simulate a rebalance: the layout changes and existing contexts become stale
+  decomposition.testClearLocalRanges();
+  decomposition.testAddLocalRange(RangeType(Idx(0, 0), Idx(1, 2)), domain);
+  decomposition.testAddLocalRange(RangeType(Idx(2, 0), Idx(3, 2)), domain);
+  fill(100.0);
+
+  diagnostic.write();
+  diagnostic.close();
+
+  GridType before = readBack(filename, "data", lo, hi);
+  GridType after = readBack(filename, "data1", lo, hi);
+  for (ptrdiff_t i = lo[0]; i <= hi[0]; ++i) {
+    for (ptrdiff_t j = lo[1]; j <= hi[1]; ++j) {
+      BOOST_CHECK_EQUAL(before(i, j), expected(i, j));
+      BOOST_CHECK_EQUAL(after(i, j), expected(i, j) + 100.0);
+    }
+  }
+
+  std::remove(filename.c_str());
+}
+
+BOOST_AUTO_TEST_CASE(diagnostic_dataset_name_counter)
+{
+  Idx lo(0, 0);
+  Idx hi(1, 1);
+  RangeType globalRange(lo, hi);
+  DomainType domain(schnek::Array<double, 2>(0.0, 0.0), schnek::Array<double, 2>(1.0, 1.0));
+
+  MockDomainDecomposition<2> decomposition;
+  setupDecomposition(decomposition, globalRange);
+  decomposition.testAddLocalRange(globalRange, domain);
+
+  schnek::GridFactory<GridType> factory;
+  schnek::GridRegistration registration = decomposition.registerField(factory);
+
+  DiagnosticTest<GridType> diagnostic(decomposition, registration);
+  diagnostic.init();
+
+  const std::string filename = "test_hdf_diag_counter.h5";
+  diagnostic.open(filename);
+  for (int step = 0; step < 3; ++step) {
+    decomposition.getGridContext({registration}).forEach([&](const RangeType &, GridType &grid) { grid = step; });
+    diagnostic.write();
+  }
+  diagnostic.close();
+
+  const char *names[] = {"data", "data1", "data2"};
+  for (int step = 0; step < 3; ++step) {
+    BOOST_REQUIRE(hasDataset(filename, names[step]));
+    GridType result = readBack(filename, names[step], lo, hi);
+    BOOST_CHECK_EQUAL(result(0, 0), static_cast<double>(step));
+  }
+  BOOST_CHECK(!hasDataset(filename, "data3"));
+
+  std::remove(filename.c_str());
+}
+
 BOOST_AUTO_TEST_CASE(write_dataset_multiple_pieces_with_ghosts)
 {
   // Two buffers with one ghost layer each, covering x in [0,1] and x in [2,3]
