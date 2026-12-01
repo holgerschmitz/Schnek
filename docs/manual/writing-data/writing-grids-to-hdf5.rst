@@ -3,44 +3,60 @@ HDF5 format. This format is widely supported by visualisation tools and
 can be read by many other software including Matlab and others. Schnek
 supports writing data in HDF5 using parallel file output. This means
 that each process in a parallel execution environment writes its own
-piece of data into a single file. Creating parallel HDF5 diagnostic in
-Schnek is relatively simple. First of all you need to create a class
-that inherits from ``HDFGridDiagnostic`` and implements two methods.
+piece of data into a single file. The ``HDFGridDiagnostic`` writes grids
+that have been registered with a domain decomposition (see the section
+on domain decomposition). Creating a parallel HDF5 diagnostic in Schnek
+is relatively simple. First of all you need to create a class that
+inherits from ``HDFGridDiagnostic`` and implements one method.
 
 ::
 
     typedef Field<double, 2> SimField;
+    typedef MpiCartesianDomainDecomposition<2> Decomposition;
 
-    Array<int,2> lo(-N/2,-N/2);
-    Array<int,2> hi( N/2, N/2);
-
-    class Diagnostic : public HDFGridDiagnostic<SimField, SimField*, DeltaTimeDiagnostic>
+    class Diagnostic : public HDFGridDiagnostic<SimField, Decomposition, DeltaTimeDiagnostic>
     {
-      protected:
-        Array<int,2> getGlobalMin() {
-          return lo;
+      public:
+        void init() {
+          retrieveData("decomposition", decomposition);
+          HDFGridDiagnostic<SimField, Decomposition, DeltaTimeDiagnostic>::init();
         }
 
-        Array<int,2> getGlobalMax() {
-          return hi;
-        }
+      protected:
+        Decomposition &getDecomposition() { return *decomposition; }
+
+      private:
+        Decomposition *decomposition;
     };
 
-The ``HDFGridDiagnostic`` class takes three arguments. The first
-argument is the ``Field`` or ``Grid`` type that should be written out.
-Note that specifying a ``Field`` type will automatically take care of
-the ghost cells of the field. ``HDFGridDiagnostic`` obtains the grid for
-output through the ``Block``'s ``retrieveData()`` function (see the
-section on `sharing data between
-blocks <../simulation-blocks-and-data/sharing-data-between-blocks.html>`__).
-The second argument is the pointer type of the field that should be
-retrieved from the ``Block``. The third template argument specifies
-whether the diagnostic should use the physical time or the integer time
-step to determine when data should be written. The choices here are
-``DeltaTimeDiagnostic`` and ``IntervalDiagnostic``. Two functions need
-to be implemented. The ``getGlobalMin()`` and ``getGlobalMax()``
-function should return the global extent of the grid across all
-processes. This range should not include any ghost cells. Once the class
+The ``HDFGridDiagnostic`` class takes three template arguments. The
+first argument is the ``Field`` or ``Grid`` type that was registered
+with the decomposition. Ghost cells of a ``Field`` are never written;
+only the inner region of each local piece is output. The second argument
+is the type of the domain decomposition. The third template argument
+specifies whether the diagnostic should use the physical time or the
+integer time step to determine when data should be written. The choices
+here are ``DeltaTimeDiagnostic`` and ``IntervalDiagnostic``.
+
+The only function that must be implemented is ``getDecomposition()``,
+which returns the decomposition that owns the registered grid. The
+global extent of the output is taken from the decomposition. For a grid
+registered with a sub-range, the output covers only that sub-range. If
+the process owns several local ranges, they are all written into a
+single dataset per output. The diagnostic only stores the grid
+registration and looks up the grid on every write, so it keeps working
+after the decomposition has rebalanced its load.
+
+The registration is found through the ``Block``'s ``retrieveData()``
+function (see the section on `sharing data between
+blocks <../simulation-blocks-and-data/sharing-data-between-blocks.html>`__)
+under the name given by the ``field`` parameter. Alternatively, override
+``getRegistration()`` to return the registration directly. Further
+virtual functions can be overridden: ``getDatasetName()`` changes the
+dataset name (default ``data``) and ``getAttributes()`` returns an
+``HdfAttributes`` object whose entries are stored as attributes of the
+dataset. Writing more than once into the same file creates the datasets
+``data``, ``data1``, ``data2``, and so on. Once the class
 has been defined it can be included in the simulation `block hierarchy
 for the setup file
 parser <../simulation-blocks-and-data/hierarchical-simulation-blocks.html>`__.
@@ -52,24 +68,31 @@ parser <../simulation-blocks-and-data/hierarchical-simulation-blocks.html>`__.
 
     blocks("Simulation").addChildren("Diagnostic");
 
-During the initialisation of the blocks, the field that should be
-available to the HDF5 diagnostic must be added to the ``Block`` shared
-data. **Note** that the ``HDFGridDiagnostic`` class sets up its internal
-parameters for writing the HDF5 files during the ``init()`` phase of
-block initialisation. This means that the grid or field must have been
-added and properly resized before the ``init()`` function is called. It
-is advisable to do this during the ``preInit()`` phase (see the `section
+During the initialisation of the blocks, the decomposition and the
+registration of the field that should be available to the HDF5
+diagnostic must be added to the ``Block`` shared data. **Note** that the
+``HDFGridDiagnostic`` class retrieves the registration during the
+``init()`` phase of block initialisation. This means that the
+decomposition must have been initialised and the field registered before
+the ``init()`` function is called. It is advisable to do this during the
+``preInit()`` phase (see the `section
 on block
 initialisation <../simulation-blocks-and-data/the-block-initialisation-life-cycle.html>`__).
 
 ::
 
-    Field<double, 2> field(localLo, localHi, localDomain, stagger, 1);
+    decomposition.setGlobalRange(globalRange);
+    decomposition.setGlobalDomain(domain);
+    decomposition.init();
 
-    addData("field", field);
+    GridFactory<SimField> factory(Array<bool, 2>(false, false), 1);
+    fieldRegistration = decomposition.registerField(factory);
 
-Here ``localLo`` and ``localHi`` defines the local extent of the grid or
-field. Finally we need to call the ``DiagnosticManager`` to write out
+    addData("decomposition", decomposition);
+    addData("field", fieldRegistration);
+
+The decomposition creates the local grids and determines their extent.
+Finally we need to call the ``DiagnosticManager`` to write out
 the fields when needed.
 
 ::
@@ -162,3 +185,23 @@ A minimal example demonstrating the ``HDFGridDiagnostic`` can be
 here <https://github.com/holgerschmitz/Schnek/blob/master/examples/example_diagnostic_hdf5.cpp>`__.
 The setup file can be found
 `here <https://github.com/holgerschmitz/Schnek/blob/master/examples/example_diagnostic_hdf5.setup>`__
+
+Migrating from the old ``HDFGridDiagnostic``
+--------------------------------------------
+
+Earlier versions of ``HDFGridDiagnostic<Type, PointerType, DiagnosticType>``
+retrieved a pointer to a user-owned field and required ``getGlobalMin()``
+and ``getGlobalMax()``. This API has been replaced. To migrate:
+
+* Create the grid through a domain decomposition and register it with
+  ``registerField()`` instead of owning the ``Field`` yourself.
+* Change the template arguments to
+  ``HDFGridDiagnostic<Type, DecompositionType, DiagnosticType>`` and
+  implement ``getDecomposition()``.
+* Share the registration (a ``GridRegistration``) with ``addData()``
+  instead of the field pointer.
+* Remove ``getGlobalMin()`` and ``getGlobalMax()``; the global extent now
+  comes from the decomposition.
+
+The layout of the files is unchanged: dataset names, dimension order and
+user attributes are the same as before.
