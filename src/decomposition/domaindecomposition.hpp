@@ -307,6 +307,24 @@ namespace schnek {
       };
       using RegistrationVariant = std::variant<GridRegistration, ProjectedRegistrationId, ParticleRegistration>;
 
+      enum class Side { Lo, Hi };
+
+      struct Neighbour {
+          int processRank;
+          std::size_t regionIndex;
+      };
+
+      struct LocalRegion {
+          std::size_t index;
+          RangeType range;
+          DomainType domain;
+          std::array<bool, rank> boundLo;
+          std::array<bool, rank> boundHi;
+
+          SCHNEK_INLINE bool isBoundLo(std::size_t d) const { return boundLo[d]; }
+          SCHNEK_INLINE bool isBoundHi(std::size_t d) const { return boundHi[d]; }
+      };
+
       class GridContext {
         private:
           friend class DomainDecomposition;
@@ -316,17 +334,17 @@ namespace schnek {
            * A null grid is stored when a sub-range registration does not intersect a local range.
            */
           std::vector<internal::RegistrationList> registrationLists;
-          std::vector<RangeType> ranges;
+          std::vector<LocalRegion> regions;
           unsigned long generation;
           const unsigned long *ownerGeneration;
           GridContext(
               std::vector<internal::RegistrationList> registrationLists,
-              std::vector<RangeType> ranges,
+              std::vector<LocalRegion> regions,
               unsigned long generation,
               const unsigned long *ownerGeneration
           )
               : registrationLists(std::move(registrationLists)),
-                ranges(std::move(ranges)),
+                regions(std::move(regions)),
                 generation(generation),
                 ownerGeneration(ownerGeneration) {}
 
@@ -340,11 +358,12 @@ namespace schnek {
            * The callback arguments correspond to the registrations, in registration order. Grid and
            * particle registrations may be mixed; particle arguments are references to the local containers.
            *
-           * The `RangeType` passed to the callback is derived from the first grid argument
-           * (the first entry in the registration list) when that grid exposes a compatible
-           * full-rank range. Otherwise the local range is used. In debug builds, when the first argument
-           * is a grid with a compatible range, the method asserts that its range is a subset of every
-           * other full-rank grid range. An entry is skipped if any registration is null.
+           * The first callback argument must be either `RangeType` or `LocalRegion`.
+           * For `RangeType`, it is derived from the first grid argument when that grid exposes a
+           * compatible full-rank range; otherwise the local range is used. For `LocalRegion`, the
+           * local descriptor is passed unchanged. In debug builds, when the first grid argument has a
+           * compatible range, the method asserts that its range is a subset of every other full-rank
+           * grid range. An entry is skipped if any registration is null.
            *
            * @tparam Func the function type
            * @param func a function taking the registered grids and/or particle containers
@@ -589,9 +608,20 @@ namespace schnek {
        *
        * Grid, projected-grid and particle registrations may be mixed. The context
        * holds references to backend storage; recreate it after `balanceLoad()` or
-       * `clearLocalRanges()`, which rebuild the local registration lists.
+       * `clearLocalRanges()`, which rebuild the local registration lists. Callbacks
+       * may take either the local `RangeType` or its `LocalRegion` descriptor first.
        */
       GridContext getGridContext(std::initializer_list<RegistrationVariant> registrations);
+
+      /**
+       * Return descriptors for all current local ranges, in local range order.
+       */
+      std::vector<LocalRegion> getLocalRegions() const;
+
+      /**
+       * Return the neighbouring local ranges across a face, including periodic neighbours.
+       */
+      virtual std::vector<Neighbour> getNeighbours(const LocalRegion &region, std::size_t dim, Side side) const = 0;
 
       /**
        * Get a projected grid context for calling a function over unique projected regions.
@@ -780,6 +810,15 @@ namespace schnek {
           RangeType range;
           DomainType domain;
       };
+
+      LocalRegion makeRegion(std::size_t index, const LocalRangeInfo &localRange) const {
+        LocalRegion region{index, localRange.range, localRange.domain, {}, {}};
+        for (std::size_t d = 0; d < rank; ++d) {
+          region.boundLo[d] = region.range.getLo()[d] == globalRange.getLo()[d];
+          region.boundHi[d] = region.range.getHi()[d] == globalRange.getHi()[d];
+        }
+        return region;
+      }
 
       using pGridRegistrationInterface = internal::pGridRegistrationInterface<rank, CheckingPolicy>;
       std::map<long, pGridRegistrationInterface> registeredFields;
@@ -989,14 +1028,13 @@ namespace schnek {
 
     using AllParameters = generic::FunctionParameterTypesT<Func>;
     constexpr std::size_t totalParams = std::tuple_size<AllParameters>::value;
-    static_assert(totalParams >= 1, "Function must take at least a RangeType argument");
+    static_assert(totalParams >= 1, "Function must take at least a RangeType or LocalRegion argument");
 
-    using RangeParam = std::tuple_element_t<0, AllParameters>;
-    using RangeDecay = typename std::remove_reference<RangeParam>::type;
-    using RangeBase = typename std::remove_const<RangeDecay>::type;
+    using FirstBase = std::remove_cv_t<std::remove_reference_t<std::tuple_element_t<0, AllParameters>>>;
+    constexpr bool wantsRegion = std::is_same_v<FirstBase, LocalRegion>;
     static_assert(
-        std::is_same<RangeBase, RangeType>::value,
-        "First function argument must be DomainDecomposition::RangeType (by reference)"
+        wantsRegion || std::is_same_v<FirstBase, RangeType>,
+        "First function argument must be DomainDecomposition::RangeType or DomainDecomposition::LocalRegion"
     );
 
     using ParameterSeq = generic::TupleTailT<AllParameters>;
@@ -1010,10 +1048,10 @@ namespace schnek {
     }
 
     // Every registration list must have one entry per local range.
-    const std::size_t entryCount = internal::validateEntryCount(registrationLists, ranges.size(), "registrations");
+    const std::size_t entryCount = internal::validateEntryCount(registrationLists, regions.size(), "registrations");
     for (std::size_t entry = 0; entry < entryCount; ++entry) {
       if (!internal::hasNullEntry(registrationLists, entry)) {
-        RangeType rangeRef = ranges[entry];
+        RangeType rangeRef = regions[entry].range;
         bool hasFullRange = false;
         if constexpr (paramCount > 0) {
           using FirstParam = std::tuple_element_t<0, ParameterSeq>;
@@ -1036,7 +1074,13 @@ namespace schnek {
 #endif
         }
         auto args = internal::LocalArgumentBuilder<ParameterSeq>::build(registrationLists, entry);
-        auto callArgs = std::tuple_cat(std::make_tuple(rangeRef), args);
+        auto callArgs = [&]() {
+          if constexpr (wantsRegion) {
+            return std::tuple_cat(std::make_tuple(regions[entry]), args);
+          } else {
+            return std::tuple_cat(std::make_tuple(rangeRef), args);
+          }
+        }();
         std::apply(func, callArgs);
       }
     }
@@ -1083,11 +1127,11 @@ namespace schnek {
       selectedLists.push_back(*gridList);
     }
 
-    const std::size_t entryCount = internal::validateEntryCount(selectedLists, ranges.size(), "grids");
+    const std::size_t entryCount = internal::validateEntryCount(selectedLists, regions.size(), "grids");
 
     for (std::size_t entry = 0; entry < entryCount; ++entry) {
       if (!internal::hasNullEntry(selectedLists, entry)) {
-        RangeType rangeRef = ranges[entry];
+        RangeType rangeRef = regions[entry].range;
         std::vector<internal::pGridWrapper> entryGrids;
         entryGrids.reserve(paramCount);
         for (const auto *list : selectedLists) {
@@ -1392,12 +1436,25 @@ namespace schnek {
       );
     }
 
-    std::vector<RangeType> rangeCopies;
-    rangeCopies.reserve(ranges.size());
+    std::vector<LocalRegion> regions;
+    regions.reserve(ranges.size());
+    std::size_t index = 0;
     for (const auto &localRange : ranges) {
-      rangeCopies.push_back(localRange.range);
+      regions.push_back(makeRegion(index++, localRange));
     }
-    return GridContext{std::move(selectedLists), std::move(rangeCopies), layoutGeneration, &layoutGeneration};
+    return GridContext{std::move(selectedLists), std::move(regions), layoutGeneration, &layoutGeneration};
+  }
+
+  template<size_t rank, template<size_t> class CheckingPolicy>
+  std::vector<typename DomainDecomposition<rank, CheckingPolicy>::LocalRegion>
+  DomainDecomposition<rank, CheckingPolicy>::getLocalRegions() const {
+    std::vector<LocalRegion> regions;
+    regions.reserve(ranges.size());
+    std::size_t index = 0;
+    for (const auto &localRange : ranges) {
+      regions.push_back(makeRegion(index++, localRange));
+    }
+    return regions;
   }
 
   template<size_t rank, template<size_t> class CheckingPolicy>
