@@ -34,6 +34,9 @@ namespace schnek {
       typedef typename DomainDecomposition<rank, CheckingPolicy>::LimitType LimitType;
       typedef typename DomainDecomposition<rank, CheckingPolicy>::RangeType RangeType;
       typedef typename DomainDecomposition<rank, CheckingPolicy>::DomainType DomainType;
+      typedef typename DomainDecomposition<rank, CheckingPolicy>::LocalRegion LocalRegion;
+      typedef typename DomainDecomposition<rank, CheckingPolicy>::Neighbour Neighbour;
+      typedef typename DomainDecomposition<rank, CheckingPolicy>::Side Side;
 
       template<size_t projRank>
       using ProjectedRegistration = ProjectedGridRegistration<projRank, rank>;
@@ -87,6 +90,8 @@ namespace schnek {
        * @return the number of processes is 1 for serial decomposition
        */
       int numProcs() const override;
+
+      std::vector<Neighbour> getNeighbours(const LocalRegion &region, std::size_t dim, Side side) const override;
 
       double avgReduce(double value) const override;
       int avgReduce(int value) const override;
@@ -302,6 +307,16 @@ namespace schnek {
   template<size_t rank, template<size_t> class CheckingPolicy>
   int SerialDomainDecomposition<rank, CheckingPolicy>::getUniqueId() const {
     return 0;
+  }
+
+  template<size_t rank, template<size_t> class CheckingPolicy>
+  std::vector<typename SerialDomainDecomposition<rank, CheckingPolicy>::Neighbour>
+  SerialDomainDecomposition<rank, CheckingPolicy>::getNeighbours(const LocalRegion &region, std::size_t dim, Side side)
+      const {
+    SCHNEK_ASSERT(dim < rank, "Dimension out of range");
+    SCHNEK_ASSERT(region.index == 0, "Serial decomposition only supports local region index 0");
+    (void)side;
+    return {{0, 0}};
   }
 
   template<size_t rank, template<size_t> class CheckingPolicy>
