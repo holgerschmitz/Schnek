@@ -204,3 +204,48 @@ of the global simulation domain in the direction given by \ ``dim``.
 Similarly, \ ``isBoundHi`` will return true is the local domain is at
 the upper edge of the global simulation domain. These two methods should
 be used when applying global boundary conditions to the grid.
+
+Boundary and neighbour information
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+New code using ``DomainDecomposition`` can access boundary and local-range
+information through the ``LocalRegion`` descriptor passed as the first
+argument to ``GridContext::forEach``. The existing ``RangeType`` callback
+form remains available.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Legacy API
+     - ``DomainDecomposition`` API
+   * - ``isBoundLo(dim)`` / ``isBoundHi(dim)``
+     - ``region.isBoundLo(dim)`` / ``region.isBoundHi(dim)``
+   * - ``getInnerExtent(globalExtent)``
+     - ``region.domain``
+   * - ``getInnerDomain()``
+     - ``region.range``
+   * - ``getDomain()`` (including ghost cells)
+     - The grid's range; use ``region.range`` for its inner range.
+   * - ``MPI_Cart_shift``
+     - ``decomposition.getNeighbours(region, dim, side)``
+
+For example, ``region.domain`` is the physical extent and ``region.range`` is
+the local inner index range, unaffected by field ghost cells:
+
+::
+
+      using Decomposition = schnek::MpiCartesianDomainDecomposition<2>;
+      auto context = decomposition.getGridContext({fieldRegistration});
+      context.forEach([&](const Decomposition::LocalRegion &region, Field &field) {
+        if (region.isBoundLo(0)) applyLowerBoundary(field, region.range);
+        for (const auto &neighbour :
+             decomposition.getNeighbours(region, 0, Decomposition::Side::Hi)) {
+          // neighbour.processRank and neighbour.regionIndex identify the adjacent region.
+        }
+      });
+
+``getNeighbours`` is backend-independent, wraps periodically at the global
+range, and returns a vector because a face may have multiple neighbouring
+regions. ``processRank`` is relative to the decomposition communicator (and is
+zero for the serial backend). Use ``getLocalRegions()`` to obtain descriptors
+outside a ``forEach`` callback.
