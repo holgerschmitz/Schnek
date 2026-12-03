@@ -1225,4 +1225,288 @@ BOOST_AUTO_TEST_CASE(two_particle_registrations_and_type_validation) {
   );
 }
 
+BOOST_AUTO_TEST_CASE(foreach_local_region_single_range_1d)
+{
+  using GridType = schnek::Grid<double, 1>;
+  using RangeType = schnek::Range<ptrdiff_t, 1>;
+  using DomainType = schnek::Range<double, 1>;
+  using IndexType = schnek::Array<ptrdiff_t, 1>;
+  using DomainLimitType = schnek::Array<double, 1>;
+
+  MockDomainDecomposition<1> decomposition;
+  const RangeType globalRange(IndexType(0), IndexType(9));
+  const DomainType globalDomain(DomainLimitType(-1.0), DomainLimitType(1.0));
+  decomposition.setGlobalRange(globalRange);
+  decomposition.setGlobalDomain(globalDomain);
+  decomposition.testAddLocalRange(globalRange, globalDomain);
+
+  schnek::GridFactory<GridType> factory;
+  const auto registration = decomposition.registerField(factory);
+  auto context = decomposition.getGridContext({registration});
+
+  int calls = 0;
+  context.forEach([&](const MockDomainDecomposition<1>::LocalRegion &region, GridType &) {
+    ++calls;
+    BOOST_CHECK_EQUAL(region.index, 0u);
+    BOOST_CHECK_EQUAL(region.range.getLo()[0], globalRange.getLo()[0]);
+    BOOST_CHECK_EQUAL(region.range.getHi()[0], globalRange.getHi()[0]);
+    BOOST_CHECK_EQUAL(region.domain.getLo()[0], globalDomain.getLo()[0]);
+    BOOST_CHECK_EQUAL(region.domain.getHi()[0], globalDomain.getHi()[0]);
+    BOOST_CHECK(region.isBoundLo(0));
+    BOOST_CHECK(region.isBoundHi(0));
+  });
+  BOOST_CHECK_EQUAL(calls, 1);
+}
+
+BOOST_AUTO_TEST_CASE(foreach_local_region_tiled_2d)
+{
+  using GridType = schnek::Grid<double, 2>;
+  using RangeType = schnek::Range<ptrdiff_t, 2>;
+  using DomainType = schnek::Range<double, 2>;
+  using IndexType = schnek::Array<ptrdiff_t, 2>;
+  using DomainLimitType = schnek::Array<double, 2>;
+  using LocalRegion = MockDomainDecomposition<2>::LocalRegion;
+
+  MockDomainDecomposition<2> decomposition;
+  decomposition.setGlobalRange(RangeType(IndexType(0, 0), IndexType(3, 3)));
+  decomposition.setGlobalDomain(DomainType(DomainLimitType(0.0, 0.0), DomainLimitType(2.0, 2.0)));
+
+  const std::vector<RangeType> ranges = {
+      RangeType(IndexType(0, 0), IndexType(1, 1)),
+      RangeType(IndexType(2, 0), IndexType(3, 1)),
+      RangeType(IndexType(0, 2), IndexType(1, 3)),
+      RangeType(IndexType(2, 2), IndexType(3, 3))
+  };
+  const std::vector<DomainType> domains = {
+      DomainType(DomainLimitType(0.0, 0.0), DomainLimitType(1.0, 1.0)),
+      DomainType(DomainLimitType(1.0, 0.0), DomainLimitType(2.0, 1.0)),
+      DomainType(DomainLimitType(0.0, 1.0), DomainLimitType(1.0, 2.0)),
+      DomainType(DomainLimitType(1.0, 1.0), DomainLimitType(2.0, 2.0))
+  };
+  const std::array<std::array<bool, 2>, 4> expectedBoundLo = {{
+      {{true, true}}, {{false, true}}, {{true, false}}, {{false, false}}
+  }};
+  const std::array<std::array<bool, 2>, 4> expectedBoundHi = {{
+      {{false, false}}, {{true, false}}, {{false, true}}, {{true, true}}
+  }};
+  for (std::size_t i = 0; i < ranges.size(); ++i) {
+    decomposition.testAddLocalRange(ranges[i], domains[i]);
+  }
+
+  schnek::GridFactory<GridType> factory;
+  const auto registration = decomposition.registerField(factory);
+  auto context = decomposition.getGridContext({registration});
+
+  std::size_t calls = 0;
+  context.forEach([&](const LocalRegion &region, GridType &) {
+    BOOST_REQUIRE_LT(calls, ranges.size());
+    BOOST_CHECK_EQUAL(region.index, calls);
+    for (std::size_t d = 0; d < 2; ++d) {
+      BOOST_CHECK_EQUAL(region.range.getLo()[d], ranges[calls].getLo()[d]);
+      BOOST_CHECK_EQUAL(region.range.getHi()[d], ranges[calls].getHi()[d]);
+      BOOST_CHECK_EQUAL(region.domain.getLo()[d], domains[calls].getLo()[d]);
+      BOOST_CHECK_EQUAL(region.domain.getHi()[d], domains[calls].getHi()[d]);
+      BOOST_CHECK_EQUAL(region.isBoundLo(d), expectedBoundLo[calls][d]);
+      BOOST_CHECK_EQUAL(region.isBoundHi(d), expectedBoundHi[calls][d]);
+    }
+    ++calls;
+  });
+  BOOST_CHECK_EQUAL(calls, ranges.size());
+}
+
+BOOST_AUTO_TEST_CASE(foreach_local_region_ignores_ghosted_grid_range)
+{
+  using FieldType = schnek::Field<double, 1>;
+  using RangeType = schnek::Range<ptrdiff_t, 1>;
+  using DomainType = schnek::Range<double, 1>;
+  using IndexType = schnek::Array<ptrdiff_t, 1>;
+  using DomainLimitType = schnek::Array<double, 1>;
+  using LocalRegion = MockDomainDecomposition<1>::LocalRegion;
+
+  MockDomainDecomposition<1> decomposition;
+  const RangeType localRange(IndexType(0), IndexType(9));
+  const DomainType localDomain(DomainLimitType(0.0), DomainLimitType(10.0));
+  decomposition.setGlobalRange(localRange);
+  decomposition.setGlobalDomain(localDomain);
+  decomposition.testAddLocalRange(localRange, localDomain);
+
+  typename FieldType::StaggerType noStagger(false);
+  schnek::GridFactory<FieldType> factory(noStagger, 2);
+  const auto registration = decomposition.registerField(factory);
+  auto context = decomposition.getGridContext({registration});
+
+  int regionCalls = 0;
+  context.forEach([&](const LocalRegion &region, FieldType &field) {
+    ++regionCalls;
+    BOOST_CHECK_EQUAL(region.range.getLo()[0], localRange.getLo()[0]);
+    BOOST_CHECK_EQUAL(region.range.getHi()[0], localRange.getHi()[0]);
+    BOOST_CHECK(region.isBoundLo(0));
+    BOOST_CHECK(region.isBoundHi(0));
+    BOOST_CHECK_EQUAL(field.getLo()[0], localRange.getLo()[0] - 2);
+    BOOST_CHECK_EQUAL(field.getHi()[0], localRange.getHi()[0] + 2);
+  });
+  BOOST_CHECK_EQUAL(regionCalls, 1);
+
+  // The legacy RangeType callback uses the field's inner range, while the field storage includes ghosts.
+  int rangeCalls = 0;
+  context.forEach([&](const RangeType &range, FieldType &field) {
+    ++rangeCalls;
+    BOOST_CHECK_EQUAL(range.getLo()[0], localRange.getLo()[0]);
+    BOOST_CHECK_EQUAL(range.getHi()[0], localRange.getHi()[0]);
+    BOOST_CHECK_EQUAL(field.getLo()[0], localRange.getLo()[0] - 2);
+    BOOST_CHECK_EQUAL(field.getHi()[0], localRange.getHi()[0] + 2);
+    BOOST_CHECK_EQUAL(range.getLo()[0], field.getInnerRange().getLo()[0]);
+    BOOST_CHECK_EQUAL(range.getHi()[0], field.getInnerRange().getHi()[0]);
+  });
+  BOOST_CHECK_EQUAL(rangeCalls, 1);
+}
+
+BOOST_AUTO_TEST_CASE(foreach_local_region_index_with_subrange_skip)
+{
+  using GridType = schnek::Grid<double, 1>;
+  using RangeType = schnek::Range<ptrdiff_t, 1>;
+  using DomainType = schnek::Range<double, 1>;
+  using IndexType = schnek::Array<ptrdiff_t, 1>;
+  using DomainLimitType = schnek::Array<double, 1>;
+  using LocalRegion = MockDomainDecomposition<1>::LocalRegion;
+
+  MockDomainDecomposition<1> decomposition;
+  decomposition.setGlobalRange(RangeType(IndexType(0), IndexType(14)));
+  decomposition.setGlobalDomain(DomainType(DomainLimitType(0.0), DomainLimitType(15.0)));
+  decomposition.testAddLocalRange(
+      RangeType(IndexType(0), IndexType(4)), DomainType(DomainLimitType(0.0), DomainLimitType(5.0))
+  );
+  decomposition.testAddLocalRange(
+      RangeType(IndexType(5), IndexType(9)), DomainType(DomainLimitType(5.0), DomainLimitType(10.0))
+  );
+  decomposition.testAddLocalRange(
+      RangeType(IndexType(10), IndexType(14)), DomainType(DomainLimitType(10.0), DomainLimitType(15.0))
+  );
+
+  schnek::GridFactory<GridType> factory;
+  const auto registration = decomposition.registerField(factory, RangeType(IndexType(6), IndexType(8)));
+  auto context = decomposition.getGridContext({registration});
+
+  int calls = 0;
+  context.forEach([&](const LocalRegion &region, GridType &) {
+    ++calls;
+    BOOST_CHECK_EQUAL(region.index, 1u);
+    BOOST_CHECK_EQUAL(region.range.getLo()[0], 5);
+    BOOST_CHECK_EQUAL(region.range.getHi()[0], 9);
+  });
+  BOOST_CHECK_EQUAL(calls, 1);
+}
+
+BOOST_AUTO_TEST_CASE(local_regions_match_foreach_and_follow_layout_changes)
+{
+  using GridType = schnek::Grid<double, 1>;
+  using RangeType = schnek::Range<ptrdiff_t, 1>;
+  using DomainType = schnek::Range<double, 1>;
+  using IndexType = schnek::Array<ptrdiff_t, 1>;
+  using DomainLimitType = schnek::Array<double, 1>;
+  using LocalRegion = MockDomainDecomposition<1>::LocalRegion;
+
+  MockDomainDecomposition<1> decomposition;
+  decomposition.setGlobalRange(RangeType(IndexType(0), IndexType(9)));
+  decomposition.setGlobalDomain(DomainType(DomainLimitType(0.0), DomainLimitType(10.0)));
+  decomposition.testAddLocalRange(
+      RangeType(IndexType(0), IndexType(4)), DomainType(DomainLimitType(0.0), DomainLimitType(5.0))
+  );
+  decomposition.testAddLocalRange(
+      RangeType(IndexType(5), IndexType(9)), DomainType(DomainLimitType(5.0), DomainLimitType(10.0))
+  );
+
+  schnek::GridFactory<GridType> factory;
+  const auto registration = decomposition.registerField(factory);
+  auto context = decomposition.getGridContext({registration});
+  const auto initialRegions = decomposition.getLocalRegions();
+  std::vector<LocalRegion> callbackRegions;
+  context.forEach([&](const LocalRegion &region, GridType &) { callbackRegions.push_back(region); });
+
+  BOOST_REQUIRE_EQUAL(callbackRegions.size(), initialRegions.size());
+  for (std::size_t i = 0; i < initialRegions.size(); ++i) {
+    BOOST_CHECK_EQUAL(callbackRegions[i].index, initialRegions[i].index);
+    BOOST_CHECK_EQUAL(callbackRegions[i].range.getLo()[0], initialRegions[i].range.getLo()[0]);
+    BOOST_CHECK_EQUAL(callbackRegions[i].range.getHi()[0], initialRegions[i].range.getHi()[0]);
+    BOOST_CHECK_EQUAL(callbackRegions[i].domain.getLo()[0], initialRegions[i].domain.getLo()[0]);
+    BOOST_CHECK_EQUAL(callbackRegions[i].domain.getHi()[0], initialRegions[i].domain.getHi()[0]);
+    BOOST_CHECK_EQUAL(callbackRegions[i].isBoundLo(0), initialRegions[i].isBoundLo(0));
+    BOOST_CHECK_EQUAL(callbackRegions[i].isBoundHi(0), initialRegions[i].isBoundHi(0));
+  }
+
+  decomposition.testClearLocalRanges();
+  const RangeType newRange(IndexType(2), IndexType(7));
+  const DomainType newDomain(DomainLimitType(2.0), DomainLimitType(8.0));
+  decomposition.testAddLocalRange(newRange, newDomain);
+  auto freshContext = decomposition.getGridContext({registration});
+  const auto freshRegions = decomposition.getLocalRegions();
+
+  BOOST_REQUIRE_EQUAL(freshRegions.size(), 1u);
+  BOOST_CHECK_EQUAL(freshRegions[0].index, 0u);
+  BOOST_CHECK_EQUAL(freshRegions[0].range.getLo()[0], newRange.getLo()[0]);
+  BOOST_CHECK_EQUAL(freshRegions[0].range.getHi()[0], newRange.getHi()[0]);
+  BOOST_CHECK_EQUAL(freshRegions[0].domain.getLo()[0], newDomain.getLo()[0]);
+  BOOST_CHECK_EQUAL(freshRegions[0].domain.getHi()[0], newDomain.getHi()[0]);
+
+  int freshCalls = 0;
+  freshContext.forEach([&](const LocalRegion &region, GridType &) {
+    ++freshCalls;
+    BOOST_CHECK_EQUAL(region.range.getLo()[0], newRange.getLo()[0]);
+    BOOST_CHECK_EQUAL(region.range.getHi()[0], newRange.getHi()[0]);
+    BOOST_CHECK_EQUAL(region.domain.getLo()[0], newDomain.getLo()[0]);
+    BOOST_CHECK_EQUAL(region.domain.getHi()[0], newDomain.getHi()[0]);
+  });
+  BOOST_CHECK_EQUAL(freshCalls, 1);
+}
+
+BOOST_AUTO_TEST_CASE(mock_neighbours_periodic_tiling_2d)
+{
+  using RangeType = schnek::Range<ptrdiff_t, 2>;
+  using DomainType = schnek::Range<double, 2>;
+  using IndexType = schnek::Array<ptrdiff_t, 2>;
+  using DomainLimitType = schnek::Array<double, 2>;
+  using Decomposition = MockDomainDecomposition<2>;
+
+  Decomposition decomposition;
+  decomposition.setGlobalRange(RangeType(IndexType(0, 0), IndexType(3, 3)));
+  decomposition.setGlobalDomain(DomainType(DomainLimitType(0.0, 0.0), DomainLimitType(2.0, 2.0)));
+  decomposition.testAddLocalRange(
+      RangeType(IndexType(0, 0), IndexType(1, 1)), DomainType(DomainLimitType(0.0, 0.0), DomainLimitType(1.0, 1.0))
+  );
+  decomposition.testAddLocalRange(
+      RangeType(IndexType(2, 0), IndexType(3, 1)), DomainType(DomainLimitType(1.0, 0.0), DomainLimitType(2.0, 1.0))
+  );
+  decomposition.testAddLocalRange(
+      RangeType(IndexType(0, 2), IndexType(1, 3)), DomainType(DomainLimitType(0.0, 1.0), DomainLimitType(1.0, 2.0))
+  );
+  decomposition.testAddLocalRange(
+      RangeType(IndexType(2, 2), IndexType(3, 3)), DomainType(DomainLimitType(1.0, 1.0), DomainLimitType(2.0, 2.0))
+  );
+
+  const auto regions = decomposition.getLocalRegions();
+  struct ExpectedNeighbour {
+      std::size_t regionIndex;
+      std::size_t dim;
+      Decomposition::Side side;
+      std::size_t neighbourIndex;
+  };
+  const std::array<ExpectedNeighbour, 8> expected = {{
+      {0, 0, Decomposition::Side::Lo, 1},
+      {0, 0, Decomposition::Side::Hi, 1},
+      {0, 1, Decomposition::Side::Lo, 2},
+      {0, 1, Decomposition::Side::Hi, 2},
+      {3, 0, Decomposition::Side::Lo, 2},
+      {3, 0, Decomposition::Side::Hi, 2},
+      {3, 1, Decomposition::Side::Lo, 1},
+      {3, 1, Decomposition::Side::Hi, 1}
+  }};
+
+  for (const auto &item : expected) {
+    const auto neighbours = decomposition.getNeighbours(regions[item.regionIndex], item.dim, item.side);
+    BOOST_REQUIRE_EQUAL(neighbours.size(), 1u);
+    BOOST_CHECK_EQUAL(neighbours[0].processRank, 0);
+    BOOST_CHECK_EQUAL(neighbours[0].regionIndex, item.neighbourIndex);
+  }
+}
+
 BOOST_AUTO_TEST_SUITE_END()
