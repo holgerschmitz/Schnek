@@ -701,6 +701,40 @@ BOOST_AUTO_TEST_CASE( init_2d )
   BOOST_CHECK_EQUAL(decomposition.getUniqueId(), 0);
 }
 
+BOOST_AUTO_TEST_CASE( local_region_covers_global_domain_2d )
+{
+  using Decomposition = schnek::SerialDomainDecomposition<2>;
+  using RangeType = Decomposition::RangeType;
+  using DomainType = Decomposition::DomainType;
+  using IndexType = schnek::Array<ptrdiff_t, 2>;
+  using DomainLimitType = schnek::Array<double, 2>;
+
+  const RangeType globalRange(IndexType(-3, 5), IndexType(8, 14));
+  const DomainType globalDomain(DomainLimitType(-1.5, 2.0), DomainLimitType(4.5, 8.0));
+
+  Decomposition decomposition;
+  decomposition.setGlobalRange(globalRange);
+  decomposition.setGlobalDomain(globalDomain);
+  decomposition.init();
+
+  const auto regions = decomposition.getLocalRegions();
+  BOOST_REQUIRE_EQUAL(regions.size(), 1u);
+  const auto &region = regions.front();
+  SCHNEK_CHECK_EQUAL(region.range, globalRange);
+  SCHNEK_CHECK_EQUAL(region.domain, globalDomain);
+
+  for (std::size_t dim = 0; dim < 2; ++dim) {
+    BOOST_CHECK(region.isBoundLo(dim));
+    BOOST_CHECK(region.isBoundHi(dim));
+    for (const auto side : {Decomposition::Side::Lo, Decomposition::Side::Hi}) {
+      const auto neighbours = decomposition.getNeighbours(region, dim, side);
+      BOOST_REQUIRE_EQUAL(neighbours.size(), 1u);
+      BOOST_CHECK_EQUAL(neighbours.front().processRank, 0);
+      BOOST_CHECK_EQUAL(neighbours.front().regionIndex, 0u);
+    }
+  }
+}
+
 BOOST_AUTO_TEST_CASE( foreach_2d )
 {
   using GridType = schnek::Grid<double, 2>;
