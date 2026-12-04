@@ -130,6 +130,92 @@ BOOST_AUTO_TEST_CASE(periodic_2d_exchange_including_corners) {
   });
 }
 
+BOOST_AUTO_TEST_CASE(local_region_boundary_counts) {
+  using RangeType = Range<ptrdiff_t, 2>;
+  using DomainType = Range<double, 2>;
+  using Decomposition = schnek::MpiCartesianDomainDecomposition<2>;
+
+  const RangeType globalRange(Array<ptrdiff_t, 2>(0, 0), Array<ptrdiff_t, 2>(31, 31));
+  const DomainType globalDomain(Array<double, 2>(0.0, 0.0), Array<double, 2>(32.0, 32.0));
+  schnek::MpiContextImpl mpi(MPI_COMM_WORLD);
+  Decomposition decomposition(mpi);
+  configure(decomposition, globalRange, globalDomain);
+
+  const auto regions = decomposition.getLocalRegions();
+  BOOST_REQUIRE_EQUAL(regions.size(), 1u);
+  const auto procRanges = decomposition.getProcRanges();
+  for (std::size_t dim = 0; dim < 2; ++dim) {
+    const int dimCount = static_cast<int>(procRanges[dim].getDims()[0]);
+    const int expectedBoundaryCount = decomposition.numProcs() / dimCount;
+    const int localLoCount = regions.front().isBoundLo(dim) ? 1 : 0;
+    const int localHiCount = regions.front().isBoundHi(dim) ? 1 : 0;
+    BOOST_CHECK_EQUAL(decomposition.sumReduce(localLoCount), expectedBoundaryCount);
+    BOOST_CHECK_EQUAL(decomposition.sumReduce(localHiCount), expectedBoundaryCount);
+  }
+}
+
+BOOST_AUTO_TEST_CASE(neighbours_are_reciprocal) {
+  using RangeType = Range<ptrdiff_t, 2>;
+  using DomainType = Range<double, 2>;
+  using Decomposition = schnek::MpiCartesianDomainDecomposition<2>;
+
+  const RangeType globalRange(Array<ptrdiff_t, 2>(0, 0), Array<ptrdiff_t, 2>(31, 31));
+  const DomainType globalDomain(Array<double, 2>(0.0, 0.0), Array<double, 2>(32.0, 32.0));
+  schnek::MpiContextImpl mpi(MPI_COMM_WORLD);
+  Decomposition decomposition(mpi);
+  configure(decomposition, globalRange, globalDomain);
+
+  const auto regions = decomposition.getLocalRegions();
+  BOOST_REQUIRE_EQUAL(regions.size(), 1u);
+  const auto &region = regions.front();
+  const int ownRank = decomposition.getUniqueId();
+
+  for (std::size_t dim = 0; dim < 2; ++dim) {
+    const auto loNeighbours = decomposition.getNeighbours(region, dim, Decomposition::Side::Lo);
+    const auto hiNeighbours = decomposition.getNeighbours(region, dim, Decomposition::Side::Hi);
+    BOOST_REQUIRE_EQUAL(loNeighbours.size(), 1u);
+    BOOST_REQUIRE_EQUAL(hiNeighbours.size(), 1u);
+    const int loRank = loNeighbours.front().processRank;
+    const int hiRank = hiNeighbours.front().processRank;
+
+    int receivedFromLo = -1;
+    const int firstError = MPI_Sendrecv(
+        &ownRank,
+        1,
+        MPI_INT,
+        hiRank,
+        static_cast<int>(dim),
+        &receivedFromLo,
+        1,
+        MPI_INT,
+        loRank,
+        static_cast<int>(dim),
+        decomposition.getCommunicator(),
+        MPI_STATUS_IGNORE
+    );
+    BOOST_CHECK_EQUAL(firstError, MPI_SUCCESS);
+    BOOST_CHECK_EQUAL(receivedFromLo, loRank);
+
+    int loNeighbourHiRank = -1;
+    const int reciprocalError = MPI_Sendrecv(
+        &hiRank,
+        1,
+        MPI_INT,
+        hiRank,
+        static_cast<int>(dim + 2),
+        &loNeighbourHiRank,
+        1,
+        MPI_INT,
+        loRank,
+        static_cast<int>(dim + 2),
+        decomposition.getCommunicator(),
+        MPI_STATUS_IGNORE
+    );
+    BOOST_CHECK_EQUAL(reciprocalError, MPI_SUCCESS);
+    BOOST_CHECK_EQUAL(loNeighbourHiRank, ownRank);
+  }
+}
+
 BOOST_AUTO_TEST_CASE(accumulate_applies_neighbour_ghosts_to_interior) {
   using Field = schnek::Field<double, 1>;
   using RangeType = Range<ptrdiff_t, 1>;
