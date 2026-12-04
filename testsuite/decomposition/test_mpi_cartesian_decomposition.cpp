@@ -7045,4 +7045,206 @@ BOOST_AUTO_TEST_CASE(particle_migration_real_cuda_memory_two_rank) {
 }
 #endif
 
+BOOST_FIXTURE_TEST_CASE(local_region_flags_follow_cart_coords_2d, MpiCartesianDomainDecompositionTestFixture) {
+  const MPI_Comm testComm = (MPI_Comm)(void *)123;
+  const std::vector<int> coords{1, 0};
+  context.commWorld = (MPI_Comm)(void *)574;
+  context.ret_MPI_Comm_size.push_back(boost::tuple<int, int>(MPI_SUCCESS, 6));
+  context.ret_MPI_Comm_rank.push_back(boost::tuple<int, int>(MPI_SUCCESS, 3));
+  context.ret_MPI_Cart_create.push_back(boost::tuple<int, MPI_Comm>(MPI_SUCCESS, testComm));
+  context.ret_MPI_Cart_coords.push_back(boost::tuple<int, std::vector<int>>(MPI_SUCCESS, coords));
+
+  using Decomposition = schnek::MpiCartesianDomainDecomposition<2>;
+  using RangeType = Decomposition::RangeType;
+  using DomainType = Decomposition::DomainType;
+  using IndexType = schnek::Array<ptrdiff_t, 2>;
+  using DomainLimitType = schnek::Array<double, 2>;
+
+  const RangeType globalRange(IndexType(0, 0), IndexType(1, 2));
+  const DomainType globalDomain(DomainLimitType(0.0, -3.0), DomainLimitType(2.0, 6.0));
+  Decomposition decomposition(context);
+  decomposition.setGlobalRange(globalRange);
+  decomposition.setGlobalDomain(globalDomain);
+  decomposition.init();
+
+  BOOST_REQUIRE_EQUAL(context.args_MPI_Cart_create.size(), 1u);
+  const auto &dims = context.args_MPI_Cart_create.front().get<2>();
+  BOOST_REQUIRE_EQUAL(dims.size(), 2u);
+  BOOST_CHECK_EQUAL(dims[0], 2);
+  BOOST_CHECK_EQUAL(dims[1], 3);
+
+  const auto procRanges = decomposition.getProcRanges();
+  RangeType expectedRange;
+  DomainType expectedDomain;
+  for (std::size_t dim = 0; dim < 2; ++dim) {
+    const auto &axisRange = procRanges[dim](coords[dim]);
+    expectedRange.getLo()[dim] = axisRange.getLo()[0];
+    expectedRange.getHi()[dim] = axisRange.getHi()[0];
+    const double cellSize = (globalDomain.getHi()[dim] - globalDomain.getLo()[dim]) /
+                            static_cast<double>(globalRange.getHi()[dim] - globalRange.getLo()[dim] + 1);
+    expectedDomain.getLo()[dim] =
+        globalDomain.getLo()[dim] + cellSize * static_cast<double>(axisRange.getLo()[0] - globalRange.getLo()[dim]);
+    expectedDomain.getHi()[dim] =
+        expectedDomain.getLo()[dim] + cellSize * static_cast<double>(axisRange.getHi()[0] - axisRange.getLo()[0] + 1);
+  }
+
+  const auto regions = decomposition.getLocalRegions();
+  BOOST_REQUIRE_EQUAL(regions.size(), 1u);
+  const auto &region = regions.front();
+  SCHNEK_CHECK_EQUAL(region.range, expectedRange);
+  SCHNEK_CHECK_EQUAL(region.domain, expectedDomain);
+  BOOST_CHECK(!region.isBoundLo(0));
+  BOOST_CHECK(region.isBoundLo(1));
+  BOOST_CHECK(region.isBoundHi(0));
+  BOOST_CHECK(!region.isBoundHi(1));
+}
+
+BOOST_FIXTURE_TEST_CASE(local_region_flags_interior_process_3d, MpiCartesianDomainDecompositionTestFixture) {
+  const MPI_Comm testComm = (MPI_Comm)(void *)123;
+  context.commWorld = (MPI_Comm)(void *)574;
+  context.ret_MPI_Comm_size.push_back(boost::tuple<int, int>(MPI_SUCCESS, 27));
+  context.ret_MPI_Comm_rank.push_back(boost::tuple<int, int>(MPI_SUCCESS, 13));
+  context.ret_MPI_Cart_create.push_back(boost::tuple<int, MPI_Comm>(MPI_SUCCESS, testComm));
+  context.ret_MPI_Cart_coords.push_back(
+      boost::tuple<int, std::vector<int>>(MPI_SUCCESS, std::vector<int>{1, 1, 1})
+  );
+
+  using Decomposition = schnek::MpiCartesianDomainDecomposition<3>;
+  using IndexType = schnek::Array<ptrdiff_t, 3>;
+  using DomainLimitType = schnek::Array<double, 3>;
+
+  Decomposition decomposition(context);
+  decomposition.setGlobalRange(
+      schnek::Range<ptrdiff_t, 3>(IndexType(0, 0, 0), IndexType(2, 2, 2))
+  );
+  decomposition.setGlobalDomain(
+      schnek::Range<double, 3>(DomainLimitType(0.0, 0.0, 0.0), DomainLimitType(3.0, 3.0, 3.0))
+  );
+  decomposition.init();
+
+  BOOST_REQUIRE_EQUAL(context.args_MPI_Cart_create.size(), 1u);
+  const auto &dims = context.args_MPI_Cart_create.front().get<2>();
+  BOOST_REQUIRE_EQUAL(dims.size(), 3u);
+  for (int dim : dims) {
+    BOOST_CHECK_EQUAL(dim, 3);
+  }
+
+  const auto regions = decomposition.getLocalRegions();
+  BOOST_REQUIRE_EQUAL(regions.size(), 1u);
+  const auto &region = regions.front();
+  for (std::size_t dim = 0; dim < 3; ++dim) {
+    BOOST_CHECK(!region.isBoundLo(dim));
+    BOOST_CHECK(!region.isBoundHi(dim));
+  }
+}
+
+BOOST_FIXTURE_TEST_CASE(get_neighbours_uses_cart_shift, MpiCartesianDomainDecompositionTestFixture) {
+  const MPI_Comm testComm = (MPI_Comm)(void *)123;
+  context.commWorld = (MPI_Comm)(void *)574;
+  context.ret_MPI_Comm_size.push_back(boost::tuple<int, int>(MPI_SUCCESS, 1));
+  context.ret_MPI_Comm_rank.push_back(boost::tuple<int, int>(MPI_SUCCESS, 0));
+  context.ret_MPI_Cart_create.push_back(boost::tuple<int, MPI_Comm>(MPI_SUCCESS, testComm));
+  context.ret_MPI_Cart_coords.push_back(
+      boost::tuple<int, std::vector<int>>(MPI_SUCCESS, std::vector<int>{0, 0})
+  );
+
+  using Decomposition = schnek::MpiCartesianDomainDecomposition<2>;
+  using IndexType = schnek::Array<ptrdiff_t, 2>;
+  using DomainLimitType = schnek::Array<double, 2>;
+  Decomposition decomposition(context);
+  decomposition.setGlobalRange(
+      schnek::Range<ptrdiff_t, 2>(IndexType(0, 0), IndexType(3, 3))
+  );
+  decomposition.setGlobalDomain(
+      schnek::Range<double, 2>(DomainLimitType(0.0, 0.0), DomainLimitType(1.0, 1.0))
+  );
+  decomposition.init();
+
+  context.ret_MPI_Cart_shift.push_back(boost::make_tuple(MPI_SUCCESS, 17, 18));
+  context.ret_MPI_Cart_shift.push_back(boost::make_tuple(MPI_SUCCESS, 27, 28));
+  const auto regions = decomposition.getLocalRegions();
+  BOOST_REQUIRE_EQUAL(regions.size(), 1u);
+
+  const auto loNeighbours = decomposition.getNeighbours(regions.front(), 1, Decomposition::Side::Lo);
+  const auto hiNeighbours = decomposition.getNeighbours(regions.front(), 1, Decomposition::Side::Hi);
+  BOOST_REQUIRE_EQUAL(loNeighbours.size(), 1u);
+  BOOST_REQUIRE_EQUAL(hiNeighbours.size(), 1u);
+  BOOST_CHECK_EQUAL(loNeighbours.front().processRank, 17);
+  BOOST_CHECK_EQUAL(loNeighbours.front().regionIndex, 0u);
+  BOOST_CHECK_EQUAL(hiNeighbours.front().processRank, 28);
+  BOOST_CHECK_EQUAL(hiNeighbours.front().regionIndex, 0u);
+
+  BOOST_REQUIRE_EQUAL(context.args_MPI_Cart_shift.size(), 2u);
+  for (const auto &call : context.args_MPI_Cart_shift) {
+    BOOST_CHECK(call.get<0>() == testComm);
+    BOOST_CHECK_EQUAL(call.get<1>(), 1);
+    BOOST_CHECK_EQUAL(call.get<2>(), 1);
+  }
+}
+
+BOOST_FIXTURE_TEST_CASE(local_region_after_balance_load, MpiCartesianDomainDecompositionTestFixture) {
+  const MPI_Comm testComm = (MPI_Comm)(void *)123;
+  context.commWorld = (MPI_Comm)(void *)574;
+  context.ret_MPI_Comm_size.push_back(boost::tuple<int, int>(MPI_SUCCESS, 2));
+  context.ret_MPI_Comm_rank.push_back(boost::tuple<int, int>(MPI_SUCCESS, 1));
+  context.ret_MPI_Cart_create.push_back(boost::tuple<int, MPI_Comm>(MPI_SUCCESS, testComm));
+  context.ret_MPI_Cart_coords.push_back(
+      boost::tuple<int, std::vector<int>>(MPI_SUCCESS, std::vector<int>{1})
+  );
+
+  using Decomposition = schnek::MpiCartesianDomainDecomposition<1>;
+  using RangeType = Decomposition::RangeType;
+  using DomainType = Decomposition::DomainType;
+  using IndexType = schnek::Array<ptrdiff_t, 1>;
+  using DomainLimitType = schnek::Array<double, 1>;
+  using LocalRegion = Decomposition::LocalRegion;
+
+  const RangeType globalRange(IndexType(0), IndexType(7));
+  const DomainType globalDomain(DomainLimitType(0.0), DomainLimitType(1.0));
+  schnek::Grid<double, 1> weights(IndexType(0), IndexType(7));
+  weights = 1.0;
+
+  int success = 1;
+  long initialRanges[] = {0, 3, 4, 7};
+  long rebalancedRanges[] = {0, 1, 2, 7};
+  context.ret_MPI_Bcast.push_back(
+      boost::tuple<int, void *, size_t>(MPI_SUCCESS, &success, sizeof(success))
+  );
+  context.ret_MPI_Bcast.push_back(
+      boost::tuple<int, void *, size_t>(MPI_SUCCESS, initialRanges, sizeof(initialRanges))
+  );
+  context.ret_MPI_Bcast.push_back(
+      boost::tuple<int, void *, size_t>(MPI_SUCCESS, &success, sizeof(success))
+  );
+  context.ret_MPI_Bcast.push_back(
+      boost::tuple<int, void *, size_t>(MPI_SUCCESS, rebalancedRanges, sizeof(rebalancedRanges))
+  );
+
+  Decomposition decomposition(context);
+  decomposition.setGlobalRange(globalRange);
+  decomposition.setGlobalDomain(globalDomain);
+  decomposition.setGlobalWeights(weights);
+  decomposition.init();
+
+  const auto initialRegions = decomposition.getLocalRegions();
+  BOOST_REQUIRE_EQUAL(initialRegions.size(), 1u);
+  BOOST_CHECK_EQUAL(initialRegions.front().range.getLo()[0], 4);
+  BOOST_CHECK_EQUAL(initialRegions.front().range.getHi()[0], 7);
+
+  decomposition.balanceLoad();
+  auto freshContext = decomposition.getGridContext({});
+  int calls = 0;
+  freshContext.forEach([&](const LocalRegion &region) {
+    ++calls;
+    BOOST_CHECK_EQUAL(region.index, 0u);
+    BOOST_CHECK_EQUAL(region.range.getLo()[0], 2);
+    BOOST_CHECK_EQUAL(region.range.getHi()[0], 7);
+    BOOST_CHECK_EQUAL(region.domain.getLo()[0], 0.25);
+    BOOST_CHECK_EQUAL(region.domain.getHi()[0], 1.0);
+    BOOST_CHECK(!region.isBoundLo(0));
+    BOOST_CHECK(region.isBoundHi(0));
+  });
+  BOOST_CHECK_EQUAL(calls, 1);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
