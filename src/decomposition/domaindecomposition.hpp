@@ -37,7 +37,6 @@
 #define SCHNEK_DOMAINDECOMPOSITION_HPP
 
 #include <array>
-#include <iostream>
 #include <iterator>
 #include <list>
 #include <map>
@@ -93,7 +92,7 @@ namespace schnek {
         static Reference extract(const pGridWrapper &wrapper) {
           auto typedWrapper = std::dynamic_pointer_cast<GridWrapperImpl<GridType>>(wrapper);
           if (!typedWrapper) {
-            SCHNECK_FAIL("Grid type mismatch for registered field");
+            SCHNEK_FAIL("Grid type mismatch for registered field");
           }
           return typedWrapper->grid;
         }
@@ -124,11 +123,11 @@ namespace schnek {
       const std::size_t entryCount = listSize(lists.front());
       for (std::size_t i = 1; i < lists.size(); ++i) {
         if (listSize(lists[i]) != entryCount) {
-          SCHNECK_FAIL("Grid list size mismatch for registration index " << i);
+          SCHNEK_FAIL("Grid list size mismatch for registration index " << i);
         }
       }
       if (rangeCount != entryCount) {
-        SCHNECK_FAIL("Range list size mismatch with registered " << registrationKind);
+        SCHNEK_FAIL("Range list size mismatch with registered " << registrationKind);
       }
       return entryCount;
     }
@@ -151,7 +150,7 @@ namespace schnek {
 
         static Reference extract(const pParticleWrapper &wrapper) {
           if (std::type_index(typeid(ContainerType)) != wrapper->containerType()) {
-            SCHNECK_FAIL("Particle container type mismatch for registered particles");
+            SCHNEK_FAIL("Particle container type mismatch for registered particles");
           }
           return *static_cast<std::remove_reference_t<Reference> *>(wrapper->containerPtr());
         }
@@ -165,13 +164,13 @@ namespace schnek {
           if constexpr (is_grid_argument<ValueType>::value) {
             const auto *gridList = std::get_if<const std::vector<pGridWrapper> *>(&list);
             if (!gridList) {
-              SCHNECK_FAIL("Registration kind mismatch at argument " << argument);
+              SCHNEK_FAIL("Registration kind mismatch at argument " << argument);
             }
             return GridReferenceExtractor<Param>::extract((**gridList)[entry]);
           } else {
             const auto *particleList = std::get_if<const std::vector<pParticleWrapper> *>(&list);
             if (!particleList) {
-              SCHNECK_FAIL("Registration kind mismatch at argument " << argument);
+              SCHNEK_FAIL("Registration kind mismatch at argument " << argument);
             }
             return ParticleReferenceExtractor<Param>::extract((**particleList)[entry]);
           }
@@ -318,8 +317,8 @@ namespace schnek {
           std::size_t index;
           RangeType range;
           DomainType domain;
-          std::array<bool, rank> boundLo;
-          std::array<bool, rank> boundHi;
+          Array<bool, rank> boundLo;
+          Array<bool, rank> boundHi;
 
           SCHNEK_INLINE bool isBoundLo(std::size_t d) const { return boundLo[d]; }
           SCHNEK_INLINE bool isBoundHi(std::size_t d) const { return boundHi[d]; }
@@ -1041,7 +1040,7 @@ namespace schnek {
     constexpr std::size_t paramCount = std::tuple_size<ParameterSeq>::value;
 
     if (registrationLists.size() != paramCount) {
-      SCHNECK_FAIL(
+      SCHNEK_FAIL(
           "Grid registration count (" << registrationLists.size() << ") does not match function arity (" << paramCount
                                       << ")"
       );
@@ -1074,14 +1073,13 @@ namespace schnek {
 #endif
         }
         auto args = internal::LocalArgumentBuilder<ParameterSeq>::build(registrationLists, entry);
-        auto callArgs = [&]() {
-          if constexpr (wantsRegion) {
-            return std::tuple_cat(std::make_tuple(regions[entry]), args);
-          } else {
-            return std::tuple_cat(std::make_tuple(rangeRef), args);
-          }
-        }();
-        std::apply(func, callArgs);
+        if constexpr (wantsRegion) {
+          auto callArgsWR = std::tuple_cat(std::make_tuple(regions[entry]), args);
+          std::apply(func, callArgsWR);
+        } else {
+          auto callArgs = std::tuple_cat(std::make_tuple(rangeRef), args);
+          std::apply(func, callArgs);
+        }
       }
     }
   }
@@ -1111,7 +1109,7 @@ namespace schnek {
     );
 
     if (registrationLists.size() != paramCount) {
-      SCHNECK_FAIL(
+      SCHNEK_FAIL(
           "Grid registration count (" << registrationLists.size() << ") does not match kernel arity (" << paramCount
                                       << ")"
       );
@@ -1122,7 +1120,7 @@ namespace schnek {
     for (std::size_t i = 0; i < registrationLists.size(); ++i) {
       const auto *gridList = std::get_if<const std::vector<internal::pGridWrapper> *>(&registrationLists[i]);
       if (!gridList) {
-        SCHNECK_FAIL("GridContext::forEachCell does not accept particle registrations");
+        SCHNEK_FAIL("GridContext::forEachCell does not accept particle registrations");
       }
       selectedLists.push_back(*gridList);
     }
@@ -1168,7 +1166,7 @@ namespace schnek {
     if (!gridEntries.empty()) {
       for (std::size_t i = 0; i < gridEntries.size(); ++i) {
         if (gridEntries[i].size() != paramCount) {
-          SCHNECK_FAIL("Projected grid registration count mismatch at entry " << i);
+          SCHNEK_FAIL("Projected grid registration count mismatch at entry " << i);
         }
       }
     }
@@ -1270,11 +1268,11 @@ namespace schnek {
 
     for (size_t i = 0; i < projRank; ++i) {
       if (axes[i] >= rank) {
-        SCHNECK_FAIL("Projection axis index out of bounds: " << axes[i]);
+        SCHNEK_FAIL("Projection axis index out of bounds: " << axes[i]);
       }
       for (size_t j = i + 1; j < projRank; ++j) {
         if (axes[i] == axes[j]) {
-          SCHNECK_FAIL("Duplicate projection axis index: " << axes[i]);
+          SCHNEK_FAIL("Duplicate projection axis index: " << axes[i]);
         }
       }
     }
@@ -1302,10 +1300,10 @@ namespace schnek {
   void DomainDecomposition<rank, CheckingPolicy>::exchange(GridRegistration registration, bool useFieldInfo) {
     auto gridIt = grids.find(registration.id);
     if (gridIt == grids.end()) {
-      SCHNECK_FAIL("Unknown grid registration id: " << registration.id);
+      SCHNEK_FAIL("Unknown grid registration id: " << registration.id);
     }
     if (this->getRegisteredFieldSubRange(registration.id)) {
-      SCHNECK_FAIL(
+      SCHNEK_FAIL(
           "exchange is not supported for sub-range registrations (registration id: " << registration.id << ")"
       );
     }
@@ -1329,10 +1327,10 @@ namespace schnek {
   void DomainDecomposition<rank, CheckingPolicy>::accumulate(GridRegistration registration, bool useFieldInfo) {
     auto gridIt = grids.find(registration.id);
     if (gridIt == grids.end()) {
-      SCHNECK_FAIL("Unknown grid registration id: " << registration.id);
+      SCHNEK_FAIL("Unknown grid registration id: " << registration.id);
     }
     if (this->getRegisteredFieldSubRange(registration.id)) {
-      SCHNECK_FAIL(
+      SCHNEK_FAIL(
           "accumulate is not supported for sub-range registrations (registration id: " << registration.id << ")"
       );
     }
@@ -1356,7 +1354,7 @@ namespace schnek {
   void DomainDecomposition<rank, CheckingPolicy>::migrate(ParticleRegistration registration) {
     auto containerIt = particleContainers.find(registration.id);
     if (containerIt == particleContainers.end()) {
-      SCHNECK_FAIL("Unknown particle registration id: " << registration.id);
+      SCHNEK_FAIL("Unknown particle registration id: " << registration.id);
     }
 
     for (const auto &wrapper : containerIt->second) {
@@ -1414,7 +1412,7 @@ namespace schnek {
             if constexpr (std::is_same<RegType, ParticleRegistration>::value) {
               auto particleIt = particleContainers.find(typedReg.id);
               if (particleIt == particleContainers.end()) {
-                SCHNECK_FAIL("Unknown particle registration id: " << typedReg.id);
+                SCHNEK_FAIL("Unknown particle registration id: " << typedReg.id);
               }
               selectedLists.emplace_back(&particleIt->second);
             } else {
@@ -1427,7 +1425,7 @@ namespace schnek {
 
               auto gridIt = targetMap->find(typedReg.id);
               if (gridIt == targetMap->end()) {
-                SCHNECK_FAIL("Unknown grid registration id: " << typedReg.id);
+                SCHNEK_FAIL("Unknown grid registration id: " << typedReg.id);
               }
               selectedLists.emplace_back(&gridIt->second);
             }
@@ -1464,13 +1462,13 @@ namespace schnek {
       std::initializer_list<ProjectedRegistration<projRank>> registrations
   ) {
     if (registrations.size() == 0) {
-      SCHNECK_FAIL("Projected grid context requires at least one registration");
+      SCHNEK_FAIL("Projected grid context requires at least one registration");
     }
 
     const auto &firstAxes = registrations.begin()->axes;
     for (const auto &registration : registrations) {
       if (registration.axes != firstAxes) {
-        SCHNECK_FAIL("All projected registrations must share identical projection axes");
+        SCHNEK_FAIL("All projected registrations must share identical projection axes");
       }
     }
 
@@ -1480,7 +1478,7 @@ namespace schnek {
     for (const auto &registration : registrations) {
       auto gridIt = projectedGrids.find(registration.id);
       if (gridIt == projectedGrids.end()) {
-        SCHNECK_FAIL("Unknown projected grid registration id: " << registration.id);
+        SCHNEK_FAIL("Unknown projected grid registration id: " << registration.id);
       }
       selectedLists.push_back(&gridIt->second);
     }
@@ -1490,11 +1488,11 @@ namespace schnek {
       entryCount = selectedLists.front()->size();
       for (std::size_t i = 1; i < selectedLists.size(); ++i) {
         if (selectedLists[i]->size() != entryCount) {
-          SCHNECK_FAIL("Projected grid list size mismatch for registration index " << i);
+          SCHNEK_FAIL("Projected grid list size mismatch for registration index " << i);
         }
       }
       if (ranges.size() != entryCount) {
-        SCHNECK_FAIL("Projected range list size mismatch with registered grids");
+        SCHNEK_FAIL("Projected range list size mismatch with registered grids");
       }
     }
 
@@ -1605,7 +1603,7 @@ namespace schnek {
 
     for (size_t d = 0; d < rank; ++d) {
       if (globalSize[d] % weightsSize[d] != 0) {
-        SCHNECK_FAIL("Global weights must evenly divide the global grid size: dim = " << d);
+        SCHNEK_FAIL("Global weights must evenly divide the global grid size: dim = " << d);
       }
     }
   }
@@ -1628,7 +1626,7 @@ namespace schnek {
     LimitType localSize = localRange.getHi() - localRange.getLo() + 1;
     for (size_t d = 0; d < rank; ++d) {
       if (weightsSize[d] == 0 || localSize[d] % ptrdiff_t(weightsSize[d]) != 0) {
-        SCHNECK_FAIL("Local weights must evenly divide the local range: dim = " << d);
+        SCHNEK_FAIL("Local weights must evenly divide the local range: dim = " << d);
       }
     }
   }

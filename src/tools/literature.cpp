@@ -25,8 +25,6 @@
 
 #include "literature.hpp"
 
-#include <iostream>
-
 using namespace schnek;
 
 std::string LiteratureReference::getPublicationTypeString() const {

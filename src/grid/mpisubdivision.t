@@ -42,7 +42,6 @@
 
 #pragma GCC diagnostic pop
 
-#include <iostream>
 #include <vector>
 
 namespace schnek {
@@ -101,8 +100,6 @@ namespace schnek {
     double width[Rank];
     int exchangeSizeProduct = delta;
 
-    // std::cout << "Calculating exchange size product: " << exchangeSizeProduct << std::endl;
-
     for (size_t i = 0; i < Rank; ++i) {
       errorCode = MPI_Cart_shift(comm, i, 1, &prevcoord[i], &nextcoord[i]);
       SCHNEK_ASSERT(
@@ -127,7 +124,6 @@ namespace schnek {
 
     for (size_t i = 0; i < Rank; ++i) {
       exchSize[i] = exchangeSizeProduct / (High[i] - Low[i] + 1);
-      // std::cout << "Calculating exchange size "<<i<<": " << exchSize[i] << std::endl;
       sendarr[i] = new value_type[exchSize[i]];
       recvarr[i] = new value_type[exchSize[i]];
       for (int k = 0; k < exchSize[i]; ++k) {

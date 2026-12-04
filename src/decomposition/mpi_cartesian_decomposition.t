@@ -53,7 +53,7 @@ namespace schnek {
 
     inline int toIntCount(std::size_t count, const char *errorMessage, const char *suffix = "") {
       if (count > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
-        SCHNECK_FAIL(errorMessage << suffix);
+        SCHNEK_FAIL(errorMessage << suffix);
       }
       return static_cast<int>(count);
     }
@@ -85,7 +85,7 @@ namespace schnek {
       } else if constexpr (std::is_same_v<T, long double>) {
         return MPI_LONG_DOUBLE;
       } else {
-        SCHNECK_FAIL("Unsupported grid value type for MPI exchange");
+        SCHNEK_FAIL("Unsupported grid value type for MPI exchange");
       }
     }
   }  // namespace internal
@@ -540,7 +540,7 @@ namespace schnek {
       );
       const ptrdiff_t cellCount = static_cast<ptrdiff_t>(cellCountWide);
       if (cellCount < processCount) {
-        SCHNECK_FAIL(
+        SCHNEK_FAIL(
             "Cannot partition dimension " << d << ": " << cellCount << " cells for " << processCount << " processes"
         );
       }
@@ -584,7 +584,7 @@ namespace schnek {
         const ptrdiff_t extent = rangeHi - rangeLo + 1;
 
         if (extent < 1 || rangeLo != expectedLo) {
-          SCHNECK_FAIL(
+          SCHNEK_FAIL(
               "Invalid process range in dimension " << d << ": process " << c << " has extent " << extent << " (range ["
                                                     << rangeLo << ", " << rangeHi
                                                     << "]); expected a non-empty contiguous partition"
@@ -726,9 +726,9 @@ namespace schnek {
     SCHNEK_ASSERT(errorCode == MPI_SUCCESS, "MPI_Bcast failed while validating global-weight cuts");
     if (status == 0) {
       if (ComRank == 0) {
-        SCHNECK_FAIL("Invalid range when attempting to balance load: " << error);
+        SCHNEK_FAIL("Invalid range when attempting to balance load: " << error);
       }
-      SCHNECK_FAIL("Invalid range when attempting to balance load from global weights");
+      SCHNEK_FAIL("Invalid range when attempting to balance load from global weights");
     }
 
     size_t offset = 0;
@@ -770,7 +770,7 @@ namespace schnek {
         color = color * static_cast<long>(dims[d]) + static_cast<long>(myCoord[d]);
 
         if (color > static_cast<long>(std::numeric_limits<int>::max())) {
-          SCHNECK_FAIL("Cartesian communicator colour overflow");
+          SCHNEK_FAIL("Cartesian communicator colour overflow");
         }
       }
       return static_cast<int>(color);
@@ -867,7 +867,7 @@ namespace schnek {
     int errorCode = mpi.MPI_Allreduce(&localWeightError, &globalWeightError, 1, MPI_INT, MPI_MAX, comm);
     SCHNEK_ASSERT(errorCode == MPI_SUCCESS, "MPI_Allreduce failed while validating local weights");
     if (globalWeightError != 0) {
-      SCHNECK_FAIL("Local weights must be finite and non-negative on every process");
+      SCHNEK_FAIL("Local weights must be finite and non-negative on every process");
     }
 
     // An exception on only some ranks during these collective sequences is fatal;
@@ -920,7 +920,7 @@ namespace schnek {
         SCHNEK_ASSERT(errorCode == MPI_SUCCESS, "MPI_Allreduce failed while validating local weight shape");
 
         if (minBins != maxBins) {
-          SCHNECK_FAIL(
+          SCHNEK_FAIL(
               "Local weights must have the same extent in dimension "
               << d << " for all ranks sharing the same Cartesian coordinate in that dimension"
           );
@@ -1108,7 +1108,7 @@ namespace schnek {
       const std::vector<TransferBlock<rank, CheckingPolicy>> &recvPlan
   ) {
     if (redistributeInitializers.empty()) {
-      SCHNECK_FAIL("No registered grids available for redistribution");
+      SCHNEK_FAIL("No registered grids available for redistribution");
     }
 
     if (!oldWrapper && !newWrapper) {
@@ -1641,7 +1641,7 @@ namespace schnek {
       const internal::pGridWrapper &wrapper, bool useFieldInfo
   ) {
     if (exchangeVisitor.empty()) {
-      SCHNECK_FAIL("No registered grids available for exchange");
+      SCHNEK_FAIL("No registered grids available for exchange");
     }
 
     wrapper->accept(*exchangeVisitor, useFieldInfo);
@@ -1652,7 +1652,7 @@ namespace schnek {
       const internal::pGridWrapper &wrapper, bool useFieldInfo
   ) {
     if (accumulateVisitor.empty()) {
-      SCHNECK_FAIL("No registered grids available for accumulate");
+      SCHNEK_FAIL("No registered grids available for accumulate");
     }
 
     wrapper->accept(*accumulateVisitor, useFieldInfo);
@@ -1676,7 +1676,7 @@ namespace schnek {
   void MpiCartesianDomainDecomposition<rank, CheckingPolicy>::migrateParticles(const internal::pParticleWrapper &wrapper
   ) {
     if (migrateVisitor.empty()) {
-      SCHNECK_FAIL("No registered particle containers available for migration");
+      SCHNEK_FAIL("No registered particle containers available for migration");
     }
 
     wrapper->accept(*migrateVisitor);
@@ -1736,7 +1736,7 @@ namespace schnek {
      */
     inline std::size_t checkedParticleBytes(std::size_t count, std::size_t particleBytes) {
       if (particleBytes != 0 && count > std::numeric_limits<std::size_t>::max() / particleBytes) {
-        SCHNECK_FAIL("Particle migration byte count overflows size_t");
+        SCHNEK_FAIL("Particle migration byte count overflows size_t");
       }
       return count * particleBytes;
     }
@@ -1763,7 +1763,7 @@ namespace schnek {
 
           // A negative count from the peer is a protocol error. It must not be widened to size_t.
           if (recvCountInt < 0) {
-            SCHNECK_FAIL("Particle migration received a negative particle count");
+            SCHNEK_FAIL("Particle migration received a negative particle count");
           }
           const std::size_t recvCount = static_cast<std::size_t>(recvCountInt);
           const int sendByteCount = schnek::internal::toIntCount(
@@ -1918,13 +1918,13 @@ namespace schnek {
     int globalStatus[2]{};
     const int errorCode = this->mpi.MPI_Allreduce(localStatus, globalStatus, 2, MPI_INT, MPI_MAX, comm);
     if (errorCode != MPI_SUCCESS) {
-      SCHNECK_FAIL("MPI_Allreduce failed while validating particle migration");
+      SCHNEK_FAIL("MPI_Allreduce failed while validating particle migration");
     }
     if (globalStatus[0] == 2) {
-      SCHNECK_FAIL("non-finite particle position");
+      SCHNEK_FAIL("non-finite particle position");
     }
     if (globalStatus[0] == 1) {
-      SCHNECK_FAIL("Particle periodic wrap count exceeds the supported magnitude");
+      SCHNEK_FAIL("Particle periodic wrap count exceeds the supported magnitude");
     }
     if (globalStatus[1] != 0) {
       routeStragglingParticles(wrapper);
@@ -1948,7 +1948,7 @@ namespace schnek {
       const int localInvalid = allFinite ? 0 : 1;
       const int globalInvalid = allReduce(localInvalid, MPI_MAX);
       if (globalInvalid != 0) {
-        SCHNECK_FAIL("non-finite particle position");
+        SCHNEK_FAIL("non-finite particle position");
       }
     }
 
@@ -1967,12 +1967,12 @@ namespace schnek {
     }
     if (allReduce(localOutOfGlobal, MPI_MAX) != 0) {
       if constexpr (!internal::has_position_shift<PositionAccessor, Particle>::value) {
-        SCHNECK_FAIL(
+        SCHNEK_FAIL(
             "Particle left the global domain and the position accessor has no shift(); either provide "
             "shift(p, dim, delta) for periodic wrapping or handle the boundary (absorb/reflect) before migrate()"
         );
       } else {
-        SCHNECK_FAIL("Particle owning cell lies outside the global range during multi-hop migration");
+        SCHNEK_FAIL("Particle owning cell lies outside the global range during multi-hop migration");
       }
     }
 
@@ -2047,7 +2047,7 @@ namespace schnek {
       const std::vector<TransferBlock<rank, CheckingPolicy>> &recvPlan
   ) {
     if (redistributeParticleInitializers.empty()) {
-      SCHNECK_FAIL("No registered particle containers available for redistribution");
+      SCHNEK_FAIL("No registered particle containers available for redistribution");
     }
 
     RedistributeParticleVisitor visitor(*this, newWrapper, sendPlan, recvPlan);
@@ -2196,7 +2196,7 @@ namespace schnek {
         routedCount += c;
       }
       if (routedCount != Traits::size(oldContainer)) {
-        SCHNECK_FAIL("Particle owning cell lies outside the old local range during redistribution");
+        SCHNEK_FAIL("Particle owning cell lies outside the old local range during redistribution");
       }
 
       // Pack every bucket back to back in one send allocation. Bucket i starts at bucketStart[i].
@@ -2245,7 +2245,7 @@ namespace schnek {
 
       for (int c : recvCounts) {
         if (c < 0) {
-          SCHNECK_FAIL("Particle redistribution received a negative particle count");
+          SCHNEK_FAIL("Particle redistribution received a negative particle count");
         }
       }
 
@@ -2415,13 +2415,13 @@ namespace schnek {
     rankCoordinates += ")";
 
     if (invalidDim != rank) {
-      SCHNECK_FAIL(
+      SCHNEK_FAIL(
           "Halo width exceeds the local inner extent in dimension "
           << invalidDim << " (inner extent=" << invalidExtent << ", lower halo=" << invalidLowerHalo
           << ", upper halo=" << invalidUpperHalo << ") at rank coordinates " << rankCoordinates
       );
     }
-    SCHNECK_FAIL(
+    SCHNEK_FAIL(
         "Halo width exceeds the local inner extent in dimension unknown (failure detected on another rank; "
         "local rank coordinates "
         << rankCoordinates << ")"

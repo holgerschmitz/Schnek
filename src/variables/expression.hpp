@@ -180,7 +180,6 @@ namespace schnek {
 
       /// Return the value
       vtype eval() {
-        //      std::cout << "Returning value " << *var << "\n";
         SCHNEK_TRACE_LOG(5, "ExternalValue<vtype>::eval(" << *var << ")")
         return *var;
       }
@@ -282,14 +281,11 @@ namespace schnek {
         typedef typename oper::Positive opPositive;
         typedef typename oper::Negative opNegative;
         typename std::list<ExpressionInfo<vtype> >::iterator it = expressions.begin();
-        //      std::cout << std::endl << "EVAL: " << expressions.size() << std::endl;
         vtype val = it->expression->eval();
 
         while (++it != expressions.end()) {
-          //        std::cout << "    : " << val << " " << it->positive << " " << it->expression->eval() << " ";
           val = it->positive ? opPositive::eval(val, it->expression->eval())
                              : opNegative::eval(val, it->expression->eval());
-          //        std::cout << val << std::endl;
         }
         return val;
       }
