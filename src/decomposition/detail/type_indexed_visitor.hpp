@@ -35,7 +35,7 @@ namespace schnek {
         ) {
           const auto it = dispatchers.find(std::type_index(type));
           if (it == dispatchers.end()) {
-            SCHNECK_FAIL(missingHandlerMessage << type.name());
+            SCHNEK_FAIL(missingHandlerMessage << type.name());
           }
           it->second(static_cast<Derived &>(*this), handlerPtr, args...);
         }

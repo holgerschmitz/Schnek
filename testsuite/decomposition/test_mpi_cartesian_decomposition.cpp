@@ -6727,7 +6727,7 @@ BOOST_FIXTURE_TEST_CASE( particle_migration_kokkos_dispatch_1d, MpiCartesianDoma
 #endif
 
 #if defined(SCHNEK_HAVE_MPI) && defined(SCHNEK_HAVE_KOKKOS)
-namespace {
+// namespace {
   namespace dense_migration {
     using schnek_test::TestParticle;
 
@@ -6962,7 +6962,7 @@ namespace {
       BOOST_CHECK_EQUAL(badOwner, 0u);
     }
   }  // namespace dense_migration
-}  // namespace
+// }  // namespace
 
 BOOST_AUTO_TEST_CASE(particle_migration_dense_host_memory_rounds_two_rank) {
   dense_migration::runMigrationRounds<

@@ -335,7 +335,7 @@ namespace schnek {
     if (!Traits::allOf(
             wrapper.container, internal::FinitePosition<Particle, PositionAccessor, rank>{wrapper.accessor}
         )) {
-      SCHNECK_FAIL("non-finite particle position");
+      SCHNEK_FAIL("non-finite particle position");
     }
 
     if constexpr (internal::has_position_shift<PositionAccessor, Particle>::value) {
@@ -349,7 +349,7 @@ namespace schnek {
                     wrapper.accessor, dim, static_cast<double>(globalLo), length
                 }
             )) {
-          SCHNECK_FAIL("Particle periodic wrap count exceeds the supported magnitude");
+          SCHNEK_FAIL("Particle periodic wrap count exceeds the supported magnitude");
         }
         Traits::forEachParticle(
             wrapper.container,
@@ -366,7 +366,7 @@ namespace schnek {
                 wrapper.container,
                 internal::PositionCellInRange<Particle, PositionAccessor>{wrapper.accessor, dim, globalLo, globalHi}
             )) {
-          SCHNECK_FAIL(
+          SCHNEK_FAIL(
               "Particle left the global domain and the position accessor has no shift(); either provide "
               "shift(p, dim, delta) for periodic wrapping or handle the boundary (absorb/reflect) before migrate()"
           );
@@ -380,7 +380,7 @@ namespace schnek {
       const internal::pGridWrapper &wrapper, bool useFieldInfo
   ) {
     if (exchangeVisitor.empty()) {
-      SCHNECK_FAIL("No registered grids available for exchange");
+      SCHNEK_FAIL("No registered grids available for exchange");
     }
 
     wrapper->accept(*exchangeVisitor, useFieldInfo);
@@ -391,7 +391,7 @@ namespace schnek {
       const internal::pGridWrapper &wrapper, bool useFieldInfo
   ) {
     if (accumulateVisitor.empty()) {
-      SCHNECK_FAIL("No registered grids available for accumulate");
+      SCHNEK_FAIL("No registered grids available for accumulate");
     }
 
     wrapper->accept(*accumulateVisitor, useFieldInfo);
@@ -400,7 +400,7 @@ namespace schnek {
   template<size_t rank, template<size_t> class CheckingPolicy>
   void SerialDomainDecomposition<rank, CheckingPolicy>::migrateParticles(const internal::pParticleWrapper &wrapper) {
     if (migrateVisitor.empty()) {
-      SCHNECK_FAIL("No registered particle containers available for migration");
+      SCHNEK_FAIL("No registered particle containers available for migration");
     }
 
     wrapper->accept(*migrateVisitor);

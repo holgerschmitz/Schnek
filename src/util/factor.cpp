@@ -28,7 +28,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <iostream>
 #include <list>
 #include <vector>
 
@@ -138,26 +137,3 @@ double distribute(std::vector<size_t> &factors, std::list<size_t> allfact, std::
   }
 }
 
-/*
-// Testing program for factors
-int main()
-{
-  std::vector<size_t> factors;
-  size_t number = 64;
-  size_t nfact = 3;
-
-  std::vector<size_t> weights(nfact);
-  weights[0] = 32;
-  weights[1] = 32;
-  weights[2] = 256;
-
-  equalFactors(number, 3, factors, weights);
-
-  std::cout << number << " = ";
-  for (size_t i = 0; i < nfact; ++i)
-  {
-    std::cout << factors[i] << "*";
-  }
-    std::cout << std::endl;
-}
-*/

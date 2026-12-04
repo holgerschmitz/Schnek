@@ -27,8 +27,6 @@
 #ifndef SCHNEK_ARREXPRESSION_H_
 #define SCHNEK_ARREXPRESSION_H_
 
-#include <iostream>
-
 #include "array.hpp"
 
 namespace schnek {

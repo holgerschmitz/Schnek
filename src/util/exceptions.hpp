@@ -51,7 +51,7 @@ namespace schnek {
 
 }  // namespace schnek
 
-#define SCHNECK_FAIL(message)                                                                            \
+#define SCHNEK_FAIL(message)                                                                            \
   {                                                                                                      \
     std::ostringstream _schnek_msg_stream;                                                               \
     _schnek_msg_stream << message;                                                                       \
@@ -81,7 +81,7 @@ namespace schnek {
 
 // duplications of the macros allowing for other exceptions with comparable constructor
 
-#define SCHNECK_FAIL_E(message, exceptclass)                                                         \
+#define SCHNEK_FAIL_E(message, exceptclass)                                                         \
   {                                                                                                  \
     std::ostringstream _schnek_msg_stream;                                                           \
     _schnek_msg_stream << message;                                                                   \

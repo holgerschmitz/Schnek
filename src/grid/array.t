@@ -25,7 +25,6 @@
  */
 
 #include <boost/static_assert.hpp>
-#include <iostream>
 
 namespace schnek {
 

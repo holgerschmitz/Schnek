@@ -33,9 +33,6 @@ using namespace schnek;
 BlockTree::BlockTree() : root(), cursor(), depth() {}
 
 void BlockTree::addChild(pBlock child) {
-  // std::cout << "BlockTree::addChild(" << child->getId() << ")\n";
-  // if (cursor) std::cout << "  - have cursor " << cursor->getId() << ")\n";
-
   if (cursor) {
     cursor->addChild(child);
     child->setParent(cursor);
@@ -46,19 +43,13 @@ void BlockTree::addChild(pBlock child) {
 }
 
 void BlockTree::moveDown() {
-  // std::cout << "BlockTree::moveDown()\n";
   if (depth.size() > 0) ++(depth.top());
 }
 
 void BlockTree::moveUp() {
-  // std::cout << "BlockTree::moveUp()\n";
-  //  if (cursor) std::cout << "  - have cursor " << cursor->getId() << ")\n";
-
   if (depth.size() == 0) return;
   if (0 == depth.top()) {
-    // std::cout << "  to parent\n";
     cursor = cursor->getParent();
-    // if (cursor) std::cout << "  - have parent cursor " << cursor->getId() << ")\n";
     depth.pop();
   } else {
     --(depth.top());
@@ -73,7 +64,6 @@ void Block::evaluateParameters() {
 }
 
 void Block::setup() {
-  // std::cout << "Block::setup() " << getId() << "  " << this << std::endl;
   this->initParameters(blockParameters);
   for (pBlock child : children) {
     child->setup();
@@ -81,7 +71,6 @@ void Block::setup() {
 }
 
 void Block::addChild(pBlock child) {
-  // std::cout << "Block("<< getId() <<")::addChild("<< child->getId() <<")\n";
   children.push_back(child);
 }
 

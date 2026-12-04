@@ -97,11 +97,9 @@ namespace schnek {
           : Parameter(varName_, variable_, allowedDeps_), value(value_) {}
 
       void evaluate() {
-        // std::cout << "Evaluating Parameter " << varName << "\n";
         if (!variable->isInitialised()) throw VariableNotInitialisedException(varName);
 
         if (variable->isReadOnly()) {
-          //        std::cout << "  read only " << varName << "=" << *value << "\n";
           return;
         }
 
