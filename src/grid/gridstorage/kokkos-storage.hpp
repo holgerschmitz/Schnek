@@ -26,7 +26,7 @@
 #ifndef SCHNEK_GRID_GRIDSTORAGE_KOKKOSSTORAGE_HPP_
 #define SCHNEK_GRID_GRIDSTORAGE_KOKKOSSTORAGE_HPP_
 
-#include "config.hpp"
+#include "../../schnek_config.hpp"
 
 #ifdef SCHNEK_HAVE_KOKKOS
 

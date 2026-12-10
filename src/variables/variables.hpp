@@ -58,7 +58,7 @@ namespace schnek {
   class Variable {
     public:
       /// Enum specifying which type the variable returns
-      enum VariableTypeInfo { int_type, float_type, string_type };
+      enum VariableTypeInfo { int_type, ulong_type, float_type, string_type };
 
       typedef ExpressionVariant ExpressionType;
 
@@ -81,12 +81,16 @@ namespace schnek {
     public:
       /// construct with an integer
       Variable(int value, bool initialised_ = true, bool readonly_ = false);
+      /// construct with an integer
+      Variable(size_t value, bool initialised_ = true, bool readonly_ = false);
       /// construct with a float
       Variable(double value, bool initialised_ = true, bool readonly_ = false);
       /// construct with a string
       Variable(std::string value, bool initialised_ = true, bool readonly_ = false);
       /// construct with an integer expression
       Variable(pIntExpression expr, bool initialised_ = true, bool readonly_ = false);
+      /// construct with an unsigned long expression
+      Variable(pULongExpression expr, bool initialised_ = true, bool readonly_ = false);
       /// construct with an float expression
       Variable(pFloatExpression expr, bool initialised_ = true, bool readonly_ = false);
       /// construct with an string expression

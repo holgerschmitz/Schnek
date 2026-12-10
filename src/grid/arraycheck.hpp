@@ -31,7 +31,7 @@
 #include <cstddef>
 
 #include "../macros.hpp"
-#include "config.hpp"
+#include "../schnek_config.hpp"
 
 namespace schnek {
 

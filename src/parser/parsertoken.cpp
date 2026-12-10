@@ -146,6 +146,14 @@ void ParserToken::assignIdentifier(ParserToken &parTok) {
           data = pI;
           break;
         }
+      case Variable::ulong_type:
+        {
+          // ReferencedValue should hold a Variable object and return it's value
+          // std::cerr << "size_t reference: ";
+          pULongExpression pL(new ReferencedValue<size_t>(v));
+          data = pL;
+          break;
+        }
       case Variable::float_type:
         {
           // ReferencedValue should hold a Variable object and return it's value

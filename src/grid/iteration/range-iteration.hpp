@@ -27,7 +27,7 @@
 #define SCHNEK_GRID_ITERATION_RANGEITERATION_HPP_
 
 #include "../array.hpp"
-#include "config.hpp"
+#include "../../schnek_config.hpp"
 
 namespace schnek {
 

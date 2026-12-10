@@ -313,6 +313,7 @@ namespace schnek {
   template<class vtype>
   struct FastCast {
       vtype operator()(int a);
+      vtype operator()(size_t a);
       vtype operator()(double a);
       vtype operator()(std::string a);
   };
@@ -320,6 +321,7 @@ namespace schnek {
   template<>
   struct FastCast<int> {
       int operator()(int a) { return a; }
+      int operator()(size_t a) { return static_cast<int>(a); }
       int operator()(double a) { return static_cast<int>(a); }
       int operator()(std::string a) { return boost::lexical_cast<int>(a); }
   };
@@ -327,6 +329,7 @@ namespace schnek {
   template<>
   struct FastCast<double> {
       double operator()(int a) { return static_cast<double>(a); }
+      double operator()(size_t a) { return static_cast<double>(a); }
       double operator()(double a) { return a; }
       double operator()(std::string a) { return boost::lexical_cast<double>(a); }
   };
@@ -334,6 +337,7 @@ namespace schnek {
   template<>
   struct FastCast<std::string> {
       std::string operator()(int a) { return boost::lexical_cast<std::string>(a); }
+      std::string operator()(size_t a) { return boost::lexical_cast<std::string>(a); }
       std::string operator()(double a) { return boost::lexical_cast<std::string>(a); }
       std::string operator()(std::string a) { return a; }
   };

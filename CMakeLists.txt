@@ -130,6 +130,7 @@ install(TARGETS schnek
   INCLUDES DESTINATION "${include_dest_root}")
 install(DIRECTORY src/ DESTINATION "${include_dest}" FILES_MATCHING PATTERN "*.hpp")
 install(DIRECTORY src/ DESTINATION "${include_dest}" FILES_MATCHING PATTERN "*.t")
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/src/config.hpp" DESTINATION "${include_dest}")
 install(EXPORT schnek DESTINATION "${lib_dest}")
 install(FILES schnek-config.cmake DESTINATION "${lib_dest_root}/schnek")
 

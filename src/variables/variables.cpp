@@ -47,7 +47,15 @@ Variable::Variable(int value, bool initialised_, bool readonly_)
       readonly(readonly_),
       uniqueId(new Unique<Variable>()) {}
 
-Variable::Variable(double value, bool initialised_, bool readonly_)
+Variable::Variable(size_t value, bool initialised_, bool readonly_)
+    : var(value),
+      type(ulong_type),
+      fixed(true),
+      initialised(initialised_),
+      readonly(readonly_),
+      uniqueId(new Unique<Variable>()) {}
+
+  Variable::Variable(double value, bool initialised_, bool readonly_)
     : var(value),
       type(float_type),
       fixed(true),
@@ -66,6 +74,14 @@ Variable::Variable(std::string value, bool initialised_, bool readonly_)
 Variable::Variable(pIntExpression expr, bool initialised_, bool readonly_)
     : expression(expr),
       type(int_type),
+      fixed(false),
+      initialised(initialised_),
+      readonly(readonly_),
+      uniqueId(new Unique<Variable>()) {}
+
+Variable::Variable(pULongExpression expr, bool initialised_, bool readonly_)
+    : expression(expr),
+      type(ulong_type),
       fixed(false),
       initialised(initialised_),
       readonly(readonly_),

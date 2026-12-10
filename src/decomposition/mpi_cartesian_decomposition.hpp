@@ -8,7 +8,7 @@
 #ifndef SCHNEK_DECOMPOSITION_MPI_CARTESIAN_DECOMPOSITION_HPP_
 #define SCHNEK_DECOMPOSITION_MPI_CARTESIAN_DECOMPOSITION_HPP_
 
-#include "config.hpp"
+#include "../schnek_config.hpp"
 #include "detail/grid-communication-traits.hpp"
 #include "detail/grid_visitor.hpp"
 #include "detail/particle_visitor.hpp"

@@ -30,7 +30,7 @@
 #include <type_traits>
 
 #include "../../grid/gridstorage/grid-storage-concept.hpp"
-#include "config.hpp"
+#include "../../schnek_config.hpp"
 #include "grid-communication-traits.hpp"
 
 #ifdef SCHNEK_HAVE_KOKKOS

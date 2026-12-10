@@ -41,7 +41,7 @@
 namespace schnek {
 
   /// A boost::variant that can hold the basic constant values
-  typedef boost::variant<int, double, std::string> ValueVariant;
+  typedef boost::variant<int, size_t,double, std::string> ValueVariant;
 
   /// A boost::variant that can hold the basic constant values
   typedef boost::variant<int*, double*, std::string*> ValuePointerVariant;
@@ -49,11 +49,12 @@ namespace schnek {
   template<typename vtype>
   class Expression;
   typedef std::shared_ptr<Expression<int> > pIntExpression;
+  typedef std::shared_ptr<Expression<size_t> > pULongExpression;
   typedef std::shared_ptr<Expression<double> > pFloatExpression;
   typedef std::shared_ptr<Expression<std::string> > pStringExpression;
 
   /// A boost::variant that can hold expressions with different return type
-  typedef boost::variant<pIntExpression, pFloatExpression, pStringExpression> ExpressionVariant;
+  typedef boost::variant<pIntExpression, pULongExpression, pFloatExpression, pStringExpression> ExpressionVariant;
 
   class VariableNotFoundException : public SchnekException {
     private:

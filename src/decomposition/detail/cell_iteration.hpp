@@ -32,7 +32,7 @@
 
 #include "../../grid/gridstorage/grid-storage-concept.hpp"
 #include "../../grid/iteration/range-iteration.hpp"
-#include "config.hpp"
+#include "../../schnek_config.hpp"
 
 #ifdef SCHNEK_HAVE_KOKKOS
 #include <Kokkos_Core.hpp>

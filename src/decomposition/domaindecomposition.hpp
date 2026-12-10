@@ -59,7 +59,7 @@
 #include "../grid/boundary.hpp"
 #include "../grid/range.hpp"
 #include "../util/exceptions.hpp"
-#include "config.hpp"
+#include "../schnek_config.hpp"
 #include "detail/cell_iteration.hpp"
 #include "detail/grid_factory.hpp"
 #include "detail/particle_factory.hpp"

@@ -3,9 +3,9 @@
 
 #include <cmath>
 #include <cstddef>
-#include <grid/grid.hpp>
 #include <string>
 #include <vector>
+#include "../../grid/grid.hpp"
 
 namespace schnek {
   namespace internal {

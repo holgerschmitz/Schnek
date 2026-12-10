@@ -29,7 +29,7 @@
 #include <unordered_map>
 
 #include "../../util/scratchbuffer.hpp"
-#include "config.hpp"
+#include "../../schnek_config.hpp"
 
 #ifdef SCHNEK_HAVE_KOKKOS
 #include <Kokkos_Core.hpp>

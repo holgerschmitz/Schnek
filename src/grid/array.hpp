@@ -33,7 +33,7 @@
 
 #include "../macros.hpp"
 #include "arraycheck.hpp"
-#include "config.hpp"
+#include "../schnek_config.hpp"
 
 namespace schnek {
 

@@ -15,7 +15,7 @@
 #include <vector>
 
 #include "../util/exceptions.hpp"
-#include "config.hpp"
+#include "../schnek_config.hpp"
 #include "detail/grid_visitor.hpp"
 #include "detail/halo_ranges.hpp"
 #include "detail/particle_visitor.hpp"
