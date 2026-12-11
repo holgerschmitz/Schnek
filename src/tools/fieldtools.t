@@ -28,6 +28,89 @@
 
 namespace schnek {
 
+  namespace internal {
+    template<typename HostView, typename IndexType, typename T, size_t... Dims>
+    void assignFieldMirror(HostView &host, const IndexType &offset, const T &value, std::index_sequence<Dims...>) {
+      host(offset[Dims]...) = value;
+    }
+  }  // namespace internal
+
+  template<
+      typename FieldType,
+      size_t rank,
+      template<size_t>
+      class DecompositionCheckingPolicy,
+      template<size_t>
+      class ArrayCheckingPolicy>
+  void fill_field(
+      GridRegistration registration,
+      DomainDecomposition<rank, DecompositionCheckingPolicy> &decomposition,
+      Array<double, rank, ArrayCheckingPolicy> &coords,
+      typename FieldType::value_type &value,
+      DependencyUpdater &updater
+  ) {
+    static_assert(FieldType::Rank == rank, "Field and decomposition ranks must match");
+    using Decomposition = DomainDecomposition<rank, DecompositionCheckingPolicy>;
+    using IndexType = typename Decomposition::RangeType::LimitType;
+    auto context = decomposition.getGridContext({registration});
+
+    if constexpr (!FieldType::iteration_device_capture) {
+      context.template forEachCell<FieldType>([&](const IndexType &pos, FieldType &field) {
+        // forEachCell sweeps the local region, which may exceed a sub-range registration.
+        const auto inner = field.getInnerRange();
+        for (size_t d = 0; d < rank; ++d) {
+          if (pos[d] < inner.getLo()[d] || pos[d] > inner.getHi()[d]) {
+            return;
+          }
+        }
+        for (size_t d = 0; d < rank; ++d) {
+          coords[d] = field.indexToPosition(d, pos[d]);
+        }
+        updater.update();
+        field[pos] = value;
+      });
+    } else {
+#ifdef SCHNEK_HAVE_KOKKOS
+      context.forEach([&](const typename Decomposition::RangeType &range, FieldType &field) {
+        auto host = Kokkos::create_mirror(field.getKokkosView());
+        // Preserve ghost cells, which are outside the context's inner range.
+        Kokkos::deep_copy(host, field.getKokkosView());
+        RangeCIterationPolicy<rank>::forEach(range, [&](const IndexType &pos) {
+          for (size_t d = 0; d < rank; ++d) {
+            coords[d] = field.indexToPosition(d, pos[d]);
+          }
+          updater.update();
+          typename FieldType::IndexType offset(pos - field.getLo());
+          internal::assignFieldMirror(host, offset, value, std::make_index_sequence<rank>{});
+        });
+        Kokkos::deep_copy(field.getKokkosView(), host);
+      });
+#else
+      static_assert(!FieldType::iteration_device_capture, "Device field filling requires Kokkos");
+#endif
+    }
+  }
+
+  template<
+      typename FieldType,
+      size_t rank,
+      template<size_t>
+      class DecompositionCheckingPolicy,
+      template<size_t>
+      class ArrayCheckingPolicy>
+  void fill_field(
+      GridRegistration registration,
+      DomainDecomposition<rank, DecompositionCheckingPolicy> &decomposition,
+      Array<double, rank, ArrayCheckingPolicy> &coords,
+      typename FieldType::value_type &value,
+      DependencyUpdater &updater,
+      pParameter dependent
+  ) {
+    updater.clearDependent();
+    updater.addDependent(dependent);
+    fill_field<FieldType>(registration, decomposition, coords, value, updater);
+  }
+
   template<
       typename T,
       size_t rank,

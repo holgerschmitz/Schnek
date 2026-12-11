@@ -27,10 +27,48 @@
 #ifndef SCHNEK_FIELDTOOLS_HPP_
 #define SCHNEK_FIELDTOOLS_HPP_
 
+#include "../decomposition/domaindecomposition.hpp"
 #include "../grid/field.hpp"
 #include "../variables/dependencies.hpp"
 
 namespace schnek {
+
+  /**
+   * Fill the inner cells of every local field in a registration.
+   * FieldType must match the registered field type. Kokkos-backed fields are
+   * filled serially on a host mirror so equation evaluation stays on the CPU.
+   * Ghost cells are left unchanged.
+   */
+  template<
+      typename FieldType,
+      size_t rank,
+      template<size_t>
+      class DecompositionCheckingPolicy,
+      template<size_t>
+      class ArrayCheckingPolicy>
+  void fill_field(
+      GridRegistration registration,
+      DomainDecomposition<rank, DecompositionCheckingPolicy> &decomposition,
+      Array<double, rank, ArrayCheckingPolicy> &coords,
+      typename FieldType::value_type &value,
+      DependencyUpdater &updater
+  );
+
+  template<
+      typename FieldType,
+      size_t rank,
+      template<size_t>
+      class DecompositionCheckingPolicy,
+      template<size_t>
+      class ArrayCheckingPolicy>
+  void fill_field(
+      GridRegistration registration,
+      DomainDecomposition<rank, DecompositionCheckingPolicy> &decomposition,
+      Array<double, rank, ArrayCheckingPolicy> &coords,
+      typename FieldType::value_type &value,
+      DependencyUpdater &updater,
+      pParameter dependent
+  );
 
   template<
       typename T,

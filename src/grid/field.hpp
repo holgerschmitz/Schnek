@@ -46,6 +46,20 @@ namespace schnek {
       typedef Field<T, rank, Policies...> FieldType;
       typedef Grid<T, rank, Policies...> BaseType;
 
+      /// Host execution views retain the field's domain, staggering and ghost-cell metadata.
+      template<typename ExecutionSpace = void>
+      using ExecutionViewType =
+          typename internal::ExecutionViewTypeOr<FieldType, ExecutionSpace, typename BaseType::StoragePolicy>::type;
+
+      template<typename ExecutionSpace = void>
+      ExecutionViewType<ExecutionSpace> getExecutionView() {
+        if constexpr (std::is_same_v<ExecutionViewType<ExecutionSpace>, FieldType>) {
+          return *this;
+        } else {
+          return BaseType::template getExecutionView<ExecutionSpace>();
+        }
+      }
+
     private:
       DomainType domain;
       StaggerType stagger;
