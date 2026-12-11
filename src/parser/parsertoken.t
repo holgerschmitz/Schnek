@@ -198,7 +198,6 @@ inline ExpressionVariant TypePromoterAssign::operator()(pStringExpression, pULon
   return pS;
 }
 
-
 /* ========================
  * ParserToken operator assignment
  */

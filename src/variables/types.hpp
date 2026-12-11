@@ -41,7 +41,7 @@
 namespace schnek {
 
   /// A boost::variant that can hold the basic constant values
-  typedef boost::variant<int, size_t,double, std::string> ValueVariant;
+  typedef boost::variant<int, size_t, double, std::string> ValueVariant;
 
   /// A boost::variant that can hold the basic constant values
   typedef boost::variant<int*, double*, std::string*> ValuePointerVariant;

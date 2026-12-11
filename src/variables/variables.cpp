@@ -55,7 +55,7 @@ Variable::Variable(size_t value, bool initialised_, bool readonly_)
       readonly(readonly_),
       uniqueId(new Unique<Variable>()) {}
 
-  Variable::Variable(double value, bool initialised_, bool readonly_)
+Variable::Variable(double value, bool initialised_, bool readonly_)
     : var(value),
       type(float_type),
       fixed(true),

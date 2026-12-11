@@ -28,8 +28,8 @@
 #include <typeindex>
 #include <unordered_map>
 
-#include "../../util/scratchbuffer.hpp"
 #include "../../schnek_config.hpp"
+#include "../../util/scratchbuffer.hpp"
 
 #ifdef SCHNEK_HAVE_KOKKOS
 #include <Kokkos_Core.hpp>

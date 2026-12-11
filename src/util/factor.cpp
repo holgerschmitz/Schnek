@@ -136,4 +136,3 @@ double distribute(std::vector<size_t> &factors, std::list<size_t> allfact, std::
     return bestSum;
   }
 }
-

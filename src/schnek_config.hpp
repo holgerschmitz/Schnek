@@ -24,7 +24,6 @@
  *
  */
 
-
 #ifndef SCHNEK_SCHNEK_CONFIG_HPP_
 #define SCHNEK_SCHNEK_CONFIG_HPP_
 

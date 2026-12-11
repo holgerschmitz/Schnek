@@ -32,8 +32,8 @@
 #include <utility>
 
 #include "../macros.hpp"
-#include "arraycheck.hpp"
 #include "../schnek_config.hpp"
+#include "arraycheck.hpp"
 
 namespace schnek {
 

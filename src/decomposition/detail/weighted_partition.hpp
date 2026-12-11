@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <string>
 #include <vector>
+
 #include "../../grid/grid.hpp"
 
 namespace schnek {

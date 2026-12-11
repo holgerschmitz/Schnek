@@ -58,8 +58,8 @@
 #include "../grid/arraycheck.hpp"
 #include "../grid/boundary.hpp"
 #include "../grid/range.hpp"
-#include "../util/exceptions.hpp"
 #include "../schnek_config.hpp"
+#include "../util/exceptions.hpp"
 #include "detail/cell_iteration.hpp"
 #include "detail/grid_factory.hpp"
 #include "detail/particle_factory.hpp"
@@ -1303,9 +1303,7 @@ namespace schnek {
       SCHNEK_FAIL("Unknown grid registration id: " << registration.id);
     }
     if (this->getRegisteredFieldSubRange(registration.id)) {
-      SCHNEK_FAIL(
-          "exchange is not supported for sub-range registrations (registration id: " << registration.id << ")"
-      );
+      SCHNEK_FAIL("exchange is not supported for sub-range registrations (registration id: " << registration.id << ")");
     }
 
     for (const auto &wrapper : gridIt->second) {
