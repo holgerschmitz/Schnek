@@ -606,9 +606,11 @@ struct GridTest
       DeleteCounter& operator=(const DeleteCounter& other) = default;
     };
 
-    template<size_t rank>
-    void random_extent(schnek::Array<ptrdiff_t, rank> &lo, schnek::Array<ptrdiff_t, rank> &hi)
-    {
+    template<size_t rank, template<size_t> class CheckingPolicy>
+    void random_extent(
+      schnek::Array<ptrdiff_t, rank, CheckingPolicy> &lo, 
+      schnek::Array<ptrdiff_t, rank, CheckingPolicy> &hi
+    ) {
       const int maxExtent = (int)pow(20000,(1.0/(double)rank));
       boost::random::uniform_int_distribution<> orig(-maxExtent/2, maxExtent/2);
       boost::random::uniform_int_distribution<> extent(1, maxExtent);
@@ -621,10 +623,12 @@ struct GridTest
       }
     }
 
-    template<size_t rank>
-    schnek::Array<ptrdiff_t, rank> random_index(const schnek::Array<ptrdiff_t, rank> &lo, const schnek::Array<ptrdiff_t, rank> &hi)
-    {
-      schnek::Array<ptrdiff_t,rank> index;
+    template<size_t rank, template<size_t> class CheckingPolicy>
+    schnek::Array<ptrdiff_t, rank, CheckingPolicy> random_index(
+      const schnek::Array<ptrdiff_t, rank, CheckingPolicy> &lo, 
+      const schnek::Array<ptrdiff_t, rank, CheckingPolicy> &hi
+    ) {
+      schnek::Array<ptrdiff_t,rank, CheckingPolicy> index;
       for (size_t i=0; i<rank; ++i)
       {
         boost::random::uniform_int_distribution<ptrdiff_t> indexDist(lo[i], hi[i]);

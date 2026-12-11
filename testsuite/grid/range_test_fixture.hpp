@@ -29,9 +29,11 @@ struct RangeIterationTest
         idist_small(std::numeric_limits<int>::min()/10, std::numeric_limits<int>::max()/10)
     {}
 
-    template<size_t rank>
-    void random_extent(schnek::Array<ptrdiff_t,rank> &lo, schnek::Array<ptrdiff_t,rank> &hi)
-    {
+    template<size_t rank, template<size_t> class CheckingPolicy>
+    void random_extent(
+      schnek::Array<ptrdiff_t,rank, CheckingPolicy> &lo, 
+      schnek::Array<ptrdiff_t,rank, CheckingPolicy> &hi
+    ) {
       const int maxExtent = (int)pow(20000,(1.0/(double)rank));
       boost::random::uniform_int_distribution<> orig(-maxExtent/2, maxExtent/2);
       boost::random::uniform_int_distribution<> extent(1, maxExtent);

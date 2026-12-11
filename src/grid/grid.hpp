@@ -356,11 +356,11 @@ namespace schnek {
   class Grid : public internal::GridBase<T, rank, Policies...> {
     public:
       typedef T value_type;
-      typedef Array<ptrdiff_t, rank> IndexType;
-      typedef Array<size_t, rank> SizeType;
-      typedef Range<ptrdiff_t, rank> RangeType;
-      typedef Grid<T, rank, Policies...> GridType;
       typedef internal::GridBase<T, rank, Policies...> BaseType;
+      typedef BaseType::IndexType IndexType;
+      typedef BaseType::SizeType SizeType;
+      typedef BaseType::RangeType RangeType;
+      typedef Grid<T, rank, Policies...> GridType;
 
       template<typename ExecutionSpace = void>
       using ExecutionViewType =
